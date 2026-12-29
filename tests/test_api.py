@@ -1,0 +1,100 @@
+import threading
+import time
+
+import fly
+
+
+def test_a_whole_session(api, tmp_path):
+    t = api("open", {"path": fly.sample()})
+    assert (t["variable"], t["rows"], len(t["columns"])) == ("penguins", 344, 8)
+    r = api("tables/penguins/select_rows", {"rows": "body_mass_g > 6000"})["result"]
+    assert r["selected"] == 2
+    page = api("tables/penguins/rows?start=4&count=2")
+    assert page["start"] == 4 and page["rows"][0][:4] == ["Adelie", "Torgersen", None, None] and len(page["rows"]) == 2
+    s = api("tables/penguins/summarize", {"columns": "body_mass_g", "by": "species"})["result"]
+    assert s["name"] == "penguins summary" and [x["name"] for x in api("tables")] == ["penguins", "penguins summary"]
+    d = api("tables/penguins/column_statistics", {"columns": ["year"]})["result"]
+    assert dict(zip([c["name"] for c in d["columns"]], d["rows"][0]))["count"] == 344
+    assert api("tables/penguins/column_values", {"column": "year", "rows": 1})["result"] == [2007]
+    assert api("tables/penguins%20summary/join", {"other": "penguins", "by": "species"})["result"]["rows"] == 344
+    api("tables/penguins/save", {"path": str(tmp_path / "p.csv")})
+    assert (tmp_path / "p.csv").exists()
+    assert "penguins.select_rows({body_mass_g > 6000})" in api("script")["script"]
+    api("save_script", {"path": str(tmp_path / "s.fly")})
+    assert (tmp_path / "s.fly").read_text() == api("script")["script"]
+    assert api("tables/penguins")["unsaved"] is False
+    assert api("tables/penguins%20summary")["unsaved"] is True
+    api("tables/penguins/close", {})
+    assert api("tables/penguins", expect=404)["error"].startswith("There is no open table")
+
+
+def test_new_table_and_dates(api):
+    api("tables", {"name": "t", "columns": {"d": ["x"], "n": [1]}})
+    api("tables/t/add_column", {"name": "when", "values": ["2026-01-31"], "type": "date"})
+    assert api("tables/t/rows")["rows"] == [["x", 1, "2026-01-31"]]
+    api("tables/t/replace_values", {"column": "n", "changes": {"1": "2"}})
+    assert api("tables/t/rows")["rows"][0][1] == 2
+
+
+def test_run(api):
+    assert api("run", {"script": 't = table("t", ["x": [1, 2]])\nprint("hi")\nt.row_count'}) == {"output": "hi\n2", "error": None, "line": None}
+    r = api("run", {"script": "x = 1\nprint(x)\nnope"})
+    assert r["output"] == "1" and r["line"] == 3 and "Nothing is called" in r["error"]
+    assert api("run", {"script": "x + 1"})["output"] == "2"
+    assert api("state")["tables"][0]["variable"] == "t"
+
+
+def test_a_running_script_can_be_stopped(api):
+    result = {}
+    thread = threading.Thread(target=lambda: result.update(api("run", {"script": "while true\nend"})))
+    thread.start()
+    for _ in range(50):
+        time.sleep(0.05)
+        api("stop", {})
+        if not thread.is_alive():
+            break
+    thread.join(5)
+    assert result["error"] == "Stopped."
+    assert api("run", {"script": "print(1)"})["output"] == "1"
+
+
+def test_mistakes(api):
+    api("tables", {"name": "t", "columns": {"x": [1]}})
+    assert "no command" in api("tables/t/sortt_rows", {}, expect=404)["error"]
+    assert "no command" in api("tables/t/_set", {}, expect=404)["error"]
+    assert "no setting" in api("tables/t/sort_rows", {"bye": "x"}, expect=400)["error"]
+    assert "no column" in api("tables/t/sort_rows", {"by": "y"}, expect=400)["error"]
+    api("tables/t/rows?count=99999999", expect=400)
+    api("tables/t/rows?start=x", expect=400)
+    api("nowhere", expect=404)
+    api("tables/t/sort_rows", [1], expect=400)
+    api("run", {}, expect=400)
+    api("files?folder=/no/such/place", expect=400)
+
+
+def test_only_this_computer_with_the_token_is_answered(api):
+    api("state", expect=403, Host="evil.example")
+    api.token = "wrong"
+    api("state", expect=401)
+    api("run", {"script": "print(1)"}, expect=401)
+
+
+def test_catalogue(api):
+    c = api("commands")
+    names = {x["name"] for x in c["commands"]}
+    assert {"select_rows", "summarize", "undo"} <= names
+    assert all(x["summary"] for x in c["commands"] + c["functions"])
+
+
+def test_many_requests_at_once(api):
+    api("tables", {"name": "t", "columns": {"x": [0]}})
+    threads = [threading.Thread(target=api, args=("tables/t/add_rows", {})) for _ in range(20)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert api("tables/t")["rows"] == 21
+
+
+def test_quit(api, server):
+    assert api("quit", {}) == {}

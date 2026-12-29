@@ -1,0 +1,83 @@
+# Data tables
+
+A table has columns, one for each variable, and rows, one for each thing measured. Rows are numbered from 1 everywhere.
+
+## Columns
+
+Every column has two properties that matter for analysis.
+
+**What it holds.** `number`, `text` or `date`. A date can include a time of day.
+
+**How it is treated.** `continuous` for amounts, `ordinal` for groups with an order, `nominal` for groups without
+one. Numbers and dates start as continuous, and text as nominal. Change this when a number is really a group, such as
+a year or a treatment code. Text can't be continuous.
+
+A column can also have units, a description, a number of decimals to show (which doesn't change the stored values),
+an order for its groups, and a formula.
+
+## Missing values
+
+There is one kind of missing value, for every type of column. It shows as an empty cell.
+
+- Calculations with a missing value give a missing result: `1 + missing` is missing.
+- Statistics such as `mean` leave missing values out.
+- A condition that can't be decided doesn't select the row.
+- A result that isn't an ordinary number, such as `1 / 0` or `log(0)`, is missing.
+- Sorting puts missing values last. In a summary they form a group of their own. In a join they never match.
+
+## Selected and excluded rows
+
+**Selected** rows are the ones you are about to act on. **Excluded** rows stay in the table, but are left out of
+statistics, `summarize`, `stack`, `split` and `join`. `subset` and `append` copy rows as they are, with their exclusions.
+Formula columns are worked out from every row, excluded or not.
+
+## Formula columns
+
+A formula column is worked out from other columns and stays up to date. You can't type in it. `remove_formula` turns it
+into ordinary values. Renaming a column updates the formulas that use it, and Fly won't delete a column that a formula needs.
+
+## The window
+
+Everything is on screen. There are no menus.
+
+- **Top:** a button for each command. Those that need settings open them in the panel on the right.
+- **Select rows where:** type a condition such as `body_mass_g > 4000`, or row numbers such as `1-5, 9`.
+- **Table:** click a cell and type to change it. Click a row number to select the row; drag or hold Shift for several, or
+  hold Command (Ctrl on Windows and Linux) to add or remove one. Type in the row marked + to add a row. You can copy and
+  paste to and from a spreadsheet.
+- **Right:** the settings and statistics of the column you clicked. For a column of groups, press a value to select its rows.
+- **Bottom left:** the script of what you have done. Save it and run it again on new data.
+- **Bottom right:** type commands, which act on the same tables.
+
+| Key | Does |
+| --- | --- |
+| Arrows, Tab, Page Up, Page Down, Home, End | Move. Add Shift to choose several cells, or Command to go to the edge |
+| Enter | Edit the cell, or finish and move down |
+| Escape | Stop editing without changing the cell |
+| Delete | Make the chosen cells missing |
+| Command+C, Command+V | Copy, paste |
+| Command+Z, Command+Shift+Z | Undo, redo |
+| Command+A | Select all rows |
+
+## Files
+
+| Ending | Opens | Saves | Keeps |
+| --- | --- | --- | --- |
+| `.flytable` | yes | yes | Everything: types, formulas, units, order, excluded rows |
+| `.csv`, `.tsv` | yes | yes | Names and values only |
+| `.txt` | yes | no | Names and values only |
+
+When it opens a text file, Fly works out the separator (comma, tab, semicolon or bar) and each column's type from all of
+its values. It tells you about any decision you may want to check:
+
+- Numbers that start with 0, such as `02134`, are kept as text, because they are usually codes.
+- Whole numbers with more than 15 digits are kept as text, because they can't be stored exactly as numbers.
+- Dates such as `01/02/2026` are read as month/day/year, unless the values show that it must be day/month/year.
+
+These words stand for missing: an empty cell, `NA`, `N/A`, `NaN`, `NULL` and `.`. Use the `missing` setting of `open` if
+your data use others, or use one of these as a real value.
+
+## How statistics are worked out
+
+`sd` divides by n - 1. The quartiles and median interpolate between values the way R, NumPy and Excel's `QUARTILE.INC`
+do by default (R's type 7). JMP uses a slightly different rule, so its quartiles can differ a little.
