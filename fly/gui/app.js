@@ -204,11 +204,16 @@ function rowAt(i) {
   return page && { cells: page.rows[i % PAGE], selected: page.selected.has(i + 1), excluded: page.excluded.has(i + 1) };
 }
 
-async function load(p) {
-  const w = v(), t = table(), version = t.version, key = `${p}:${version}`;
-  w.asked ??= new Set();
-  if (w.asked.has(key)) return;
-  w.asked.add(key);
+/* Fetch a page of rows, once for each version of the table. */
+function load(p) {
+  const w = v(), t = table(), key = `${p}:${t.version}`;
+  w.asked ??= new Map();
+  if (!w.asked.has(key)) w.asked.set(key, fetchPage(w, t, p, key));
+  return w.asked.get(key);
+}
+
+async function fetchPage(w, t, p, key) {
+  const version = t.version;
   try {
     const page = await api(at(t, `rows?start=${p * PAGE + 1}&count=${PAGE}`));
     if (w.version !== version) return;
@@ -221,7 +226,7 @@ async function load(p) {
       });
     }
     if (w === v()) later();
-  } catch (e) { w.asked.delete(key); say(e.message); }
+  } catch (e) { w.asked.delete(key); say(e.message); return false; }
 }
 
 function format(x, c) {
@@ -241,7 +246,7 @@ function drawGrid() {
   }
   if (heads.parentNode !== grid) grid.replaceChildren(heads, body);
   const w = v(), lead = numWidth(), first = topRow(), last = Math.min(t.rows, first + fits() + 1);
-  if (w.version !== t.version) { w.version = t.version; w.asked = new Set(); }
+  if (w.version !== t.version) { w.version = t.version; w.asked = new Map(); }
   for (let p = Math.floor(first / PAGE); p <= Math.floor(Math.max(first, last - 1) / PAGE); p++)
     if (p * PAGE < t.rows && w.pages.get(p)?.version !== t.version) load(p);
   let x = lead;
@@ -275,6 +280,13 @@ function drawGrid() {
     }
   }
   cellBox.replaceChildren(...cells);
+}
+
+async function toggleRow(row) {
+  const p = Math.floor((row - 1) / PAGE);
+  v().anchor = row;
+  while (v().pages.get(p)?.version !== table().version) { drawGrid(); if (await load(p) === false) return; }
+  command("select_rows", { rows: String(row), mode: rowAt(row - 1).selected ? "remove" : "add" });
 }
 
 function pickColumn(name, e = {}) {
@@ -326,7 +338,7 @@ grid.addEventListener("mousedown", e => {
   }
   if (row > table().rows) return;
   e.preventDefault(); grid.focus();
-  if (e.metaKey || e.ctrlKey) { w.anchor = row; command("select_rows", { rows: String(row), mode: rowAt(row - 1)?.selected ? "remove" : "add" }); return; }
+  if (e.metaKey || e.ctrlKey) { toggleRow(row); return; }
   dragging = [e.shiftKey && w.anchor ? w.anchor : row, row];
   w.anchor = dragging[0];
   later();

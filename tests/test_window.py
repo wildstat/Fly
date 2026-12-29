@@ -284,6 +284,7 @@ def test_data_is_never_run_as_code(page, api):
 
 def test_long_tables_scroll_to_the_end(page, api):
     api("run", {"script": 'big = table("big", ["n": 1 to 1000000])'})
+    expect(cell(page, 1, 0)).to_have_text("1")
     page.locator("#grid").evaluate("g => g.scrollTop = g.scrollHeight")
     expect(cell(page, 1_000_000, 0)).to_have_text("1000000")
     page.locator("#grid").evaluate("g => g.scrollTop = 0")
