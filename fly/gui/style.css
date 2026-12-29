@@ -41,7 +41,7 @@ h2 { font-size: 12px; font-weight: 600; margin: 0 0 6px; }
 #message span { flex: 1; white-space: pre-wrap; }
 
 main { flex: 1; display: flex; min-height: 0; }
-#grid { flex: 1; min-width: 0; overflow: auto; position: relative; background: var(--surface); outline-offset: -2px; user-select: none; -webkit-user-select: none; }
+#grid { flex: 1; min-width: 0; overflow: auto; position: relative; background: var(--surface); outline: none; user-select: none; -webkit-user-select: none; }
 #grid .cell, #grid .head, #grid .num { position: absolute; height: 26px; line-height: 25px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-right: 1px solid var(--soft); border-bottom: 1px solid var(--soft); }
 #grid .cell { cursor: cell; font-variant-numeric: tabular-nums; }
 #grid .right { text-align: right; }
@@ -54,7 +54,8 @@ main { flex: 1; display: flex; min-height: 0; }
 #grid .num.picked { color: var(--ink); font-weight: 600; }
 #grid .out { color: var(--quiet); text-decoration: line-through; }
 #grid .range { box-shadow: inset 0 0 0 99px color-mix(in srgb, var(--accent) 14%, transparent); }
-#grid .here { outline: 2px solid var(--focus); outline-offset: -2px; z-index: 1; }
+#grid .here { outline: 2px solid var(--quiet); outline-offset: -2px; z-index: 1; }
+#grid:focus .here { outline-color: var(--focus); }
 #grid .edit { position: absolute; z-index: 4; height: 26px; border-radius: 0; border: 2px solid var(--focus); padding: 0 6px; }
 #grid .start { padding: 48px 24px; max-width: 520px; font-size: 14px; }
 #grid .start button { margin: 0 6px 6px 0; padding: 6px 14px; }

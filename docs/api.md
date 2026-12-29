@@ -25,7 +25,7 @@ variable.
 | `GET /api/tables` | Every open table and its columns |
 | `GET /api/tables/NAME` | One table |
 | `GET /api/tables/NAME/rows?start=1&count=100` | Values, at most 10,000 rows at a time |
-| `POST /api/run` | Run a script: `{"script": "..."}`. Answers with `output`, `error` and `line` |
+| `POST /api/run` | Run a script: `{"script": "..."}`. Answers with `output`, `error` and `line`. The output has what was printed, and the value of any line that is just a value |
 | `POST /api/stop` | Stop the script that is running |
 | `GET /api/script` | The script of everything done so far |
 | `POST /api/save_script` | Save that script: `{"path": "..."}` |

@@ -41,6 +41,7 @@ def test_run(api):
     r = api("run", {"script": "x = 1\nprint(x)\nnope"})
     assert r["output"] == "1" and r["line"] == 3 and "Nothing is called" in r["error"]
     assert api("run", {"script": "x + 1"})["output"] == "2"
+    assert api("run", {"script": 't.sort_rows("x")'})["output"] == ""
     assert api("state")["tables"][0]["variable"] == "t"
 
 

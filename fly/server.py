@@ -148,12 +148,16 @@ class Session:
         bound = bind(function, name, (self.interpreter,), body)
         return function(*bound.args, **bound.kwargs)
 
+    def echo(self, value):
+        if not (isinstance(value, Table) and value.workspace):  # open tables can be looked at already
+            self.output.append(language.show(value))
+
     def run(self, script, echo):
         self.output.clear()
         self.interpreter.cancelled = False
         error, line = None, None
         try:
-            self.interpreter.run(script, echo=(lambda x: self.output.append(language.show(x))) if echo else None)
+            self.interpreter.run(script, echo=self.echo if echo else None)
         except language.Stopped:
             error = "Stopped."
         except StatError as e:

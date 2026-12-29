@@ -16,7 +16,13 @@ jobs:
     env:
       PYTHONUTF8: "1"
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses SHA-256 object names, which actions/checkout@v4 can't fetch. A plain clone can.
+      - shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git -c credential.helper= -c "credential.helper=!f() { echo username=x-access-token; echo password=$TOKEN; }; f" \
+            clone --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

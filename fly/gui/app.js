@@ -188,7 +188,7 @@ const grid = $("grid");
 const heads = h("div", { className: "heads" }), cellBox = h("div", {}), body = h("div", {}, cellBox), numWidth = () => Math.max(44, String(table().rows + 1).length * 8 + 18);
 let frame = 0, editor = null, dragging = null;
 
-const widthOf = c => v().widths[c.name] ??= Math.min(260, Math.max(84, c.name.length * 7.6 + 20));
+const widthOf = c => v().widths[c.name] ??= Math.min(260, Math.max(100, c.name.length * 7.6 + 20));
 const tall = () => (table().rows + 1) * ROW;
 const scaled = () => tall() > TALLEST;
 const fits = () => Math.max(1, Math.floor((grid.clientHeight - HEAD) / ROW));
