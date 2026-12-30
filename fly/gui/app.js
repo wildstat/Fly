@@ -631,17 +631,19 @@ const size = bytes => bytes < 1000 ? `${bytes} bytes` : bytes < 1e6 ? `${Math.ro
 
 /* The Folder box and the tree below it, kept in step. Used by Open and Save. */
 function folderChooser(start, choose, open = () => {}) {
-  let typed = false;
+  let held = false, before = "", now = "";   // held: a path is being written, so the tree must not change it
   const path = text("", "Folder");
   const tree = folderTree({
     choose(folder, file, byHand) {
-      if (byHand) typed = false;
-      if (!typed) path.value = folder;   // the tree may finish loading while a path is being written
-      state.folder = folder;
+      if (byHand) held = false;
+      if (!held) path.value = folder;
+      state.folder = now = folder;
       choose(file, file && file.slice(folder.length).replace(/^[/\\]/, ""));
     }, open });
-  const go = () => { typed = false; return attempt(() => tree.goTo(path.value)); };
-  path.addEventListener("input", () => { typed = true; });
+  const go = () => { held = false; return attempt(() => tree.goTo(path.value)); };
+  path.addEventListener("focus", () => { held = true; before = path.value; });
+  path.addEventListener("input", () => { held = true; });
+  path.addEventListener("blur", () => { if (held && path.value === before) { held = false; path.value = now; } });
   path.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
   attempt(() => start ? tree.goTo(start).catch(() => tree.goTo()) : tree.goTo());   // without a start, where a file was last opened from
   return { path, parts: [h("h3", {}, "Folder"), h("div", { className: "row" }, path, h("button", { type: "button", onclick: go }, "Go")), tree.box] };

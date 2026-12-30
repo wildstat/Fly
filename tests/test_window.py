@@ -499,3 +499,17 @@ def test_changes_from_other_programs_leave_the_save_panel_alone(page, penguins, 
     api("tables/penguins/select_rows", {"rows": "1-3"})
     expect(page.locator("#counts")).to_contain_text("3 selected")
     expect(page.locator("#panel").get_by_label("File name")).to_have_value("mine")
+
+
+def test_the_folder_box_is_left_alone_while_it_is_in_use(page):
+    waiting = []
+    page.route("**/api/files", waiting.append)
+    press(page, "Open", "#toolbar")
+    where = page.locator("#panel").get_by_label("Folder", exact=True)
+    where.click()
+    page.wait_for_timeout(100)
+    waiting[0].continue_()
+    expect(page.locator(".tree [aria-selected=true]")).to_be_visible()
+    expect(where).to_have_value("")
+    where.blur()  # nothing was written, so it shows where the tree is
+    expect(where).to_have_value(os.path.realpath(os.getcwd()))
