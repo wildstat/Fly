@@ -151,7 +151,7 @@ def test_copy_and_paste_make_a_table(page, server):
     cell(page, 1, 0).click()
     cell(page, 2, 1).click(modifiers=["Shift"])
     page.keyboard.press(f"{COMMAND}+c")
-    until(page, "navigator.clipboard.readText().then(t => t === 'Ana\\t34\\nBen\\t')")
+    page.wait_for_function("navigator.clipboard.readText().then(t => t === 'Ana\\t34\\nBen\\t')")
     cell(page, 3, 0).click()
     press(page, "Paste", "#toolbar")
     expect(cell(page, 4, 0)).to_have_text("Ben")
@@ -326,7 +326,7 @@ t.add_column("later", formula: {d})"""})
         page.wait_for_function("e => e.scrollWidth <= e.clientWidth", arg=cell(page, 1, i).element_handle())
     api("tables/t/set_cells", {"row": 1, "column": "d", "values": "2026-12-28 23:58:58"})
     expect(cell(page, 1, 0)).to_have_text("2026-12-28 23:58:58")
-    until(page, """() => { const e = document.querySelector('.cell[data-row="1"][data-col="0"]'); return e.scrollWidth <= e.clientWidth; }""")
+    page.wait_for_function("""() => { const e = document.querySelector('.cell[data-row="1"][data-col="0"]'); return e.scrollWidth <= e.clientWidth; }""")
 
 
 def test_choosing_the_decimal_mark(page, server, tmp_path):
