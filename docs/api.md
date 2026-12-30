@@ -22,10 +22,12 @@ variable.
 | `POST /api/open` | Open a file. Settings as for `open` |
 | `POST /api/tables` | Make a table: `{"name": "t", "columns": {"x": [1, 2]}}` |
 | `POST /api/tables/NAME/COMMAND` | Run a command. The answer is in `result` |
+| `POST /api/tables/NAME/graph` | Make a graph. `result` has the picture as `svg`, the `code` that makes it, and `details` such as the line of fit |
+| `POST /api/tables/NAME/save_graph` | Save a graph: its settings, and the `path`. With `"replace": false`, a file already there is kept and `saved` is false |
 | `GET /api/tables` | Every open table and its columns |
 | `GET /api/tables/NAME` | One table |
 | `GET /api/tables/NAME/rows?start=1&count=100` | Values, at most 10,000 rows at a time |
-| `POST /api/run` | Run a script: `{"script": "..."}`. Answers with `output`, `error` and `line`. The output has what was printed, and the value of any line that is just a value |
+| `POST /api/run` | Run a script: `{"script": "..."}`. Answers with `output`, `error` and `line`. The output has what was printed, and the value of any line that is just a value. If the last such value was a graph, `graph` has its table and settings |
 | `POST /api/stop` | Stop the script that is running |
 | `GET /api/script` | The script of everything done so far |
 | `POST /api/save_script` | Save that script: `{"path": "..."}` |
@@ -56,6 +58,8 @@ penguins.exclude_rows("is_missing(sex)")
 summary = penguins.summarize("body_mass_g", by="species")
 print(summary.column_values("body_mass_g_mean"))   # a list, with None for missing
 print(summary.array("body_mass_g_mean"))           # a NumPy array
+
+picture = penguins.graph("species", y="body_mass_g").svg()   # .save("mass.svg") writes it to a file
 
 people = fly.table("people", {"age": [34, 51, None], "sex": ["F", "M", "F"]})
 result = fly.run("older = people.subset({age > 40})", {"people": people})

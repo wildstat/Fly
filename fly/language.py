@@ -24,6 +24,7 @@ from . import values as v
 from .column import Column
 from .commands import COMMANDS, Command, bind
 from .errors import StatError, suggest
+from .graph import GRAPH_COMMANDS, Graph
 from .table import Table, _guess_type
 from .workspace import Workspace
 
@@ -367,6 +368,8 @@ def show(value):
     """Write a script value the way print does."""
     if isinstance(value, Table):
         return value.show()
+    if isinstance(value, Graph):
+        return repr(value)
     if value is None:
         return "missing"
     if isinstance(value, Formula):
@@ -385,7 +388,7 @@ def _inner(value):
 
 
 def kind_of(value):
-    for type, name in ((Table, "a table"), (Formula, "a formula"), (dict, "a map"), ((list, tuple), "a list"),
+    for type, name in ((Table, "a table"), (Graph, "a graph"), (Formula, "a formula"), (dict, "a map"), ((list, tuple), "a list"),
                        (str, "text"), (dt.date, "a date"), ((int, float), "a number")):
         if isinstance(value, type):
             return name
@@ -394,7 +397,7 @@ def kind_of(value):
 
 def _vec(value, n):
     """A script value as a column of n values for the formula code."""
-    if isinstance(value, (Table, Formula, dict)):
+    if isinstance(value, (Table, Graph, Formula, dict)):
         raise StatError(f"Can't calculate with {kind_of(value)}.")
     if isinstance(value, (list, tuple)):
         if not all(x is None or isinstance(x, (int, float, str, dt.date)) for x in value):
@@ -608,6 +611,8 @@ def help_text(about=None):
     if about is None:
         lines = ['Write help("name") to read about one of these.', "", "Table commands, written table.command(...)"]
         lines += [f"  {n:<18}{c.summary}" for n, c in COMMANDS.items()]
+        lines += ["", "Graph commands, written graph.command(...)"]
+        lines += [f"  {n:<18}{c.summary}" for n, c in GRAPH_COMMANDS.items()]
         lines += ["", "Functions", "  print             Show values on one line."]
         lines += [f"  {n:<18}{c.summary}" for n, (_, c) in BUILTINS.items()]
         lines += ["", "Functions for scripts and formulas"]
@@ -932,6 +937,8 @@ class Interpreter:
     def _get_command(self, node, naming):
         _, target, name, plain, named, _line = node
         table = self.value(target)
+        if isinstance(table, Graph):
+            return self._graph_command(table, name, plain, named)
         if not isinstance(table, Table):
             raise StatError(f"{name}(...) needs a table before the dot, not {kind_of(table)}.")
         if name not in COMMANDS:
@@ -953,6 +960,14 @@ class Interpreter:
             return _plain(getattr(table, name)(*args, **kwargs))
         finally:
             self.workspace.naming = None
+
+    def _graph_command(self, graph, name, plain, named):
+        if name not in GRAPH_COMMANDS:
+            raise StatError(f'There is no command called "{name}" for a graph.{suggest(name, GRAPH_COMMANDS)} '
+                            f"A graph has: {', '.join(GRAPH_COMMANDS)}.")
+        bound = bind(GRAPH_COMMANDS[name].function, name, (graph, *[self.value(x) for x in plain]),
+                     {k: self.value(x) for k, x in named.items()})
+        getattr(graph, name)(*bound.args[1:], **bound.kwargs)
 
     def _get_run(self, node, naming):
         _, name, plain, named, _line = node

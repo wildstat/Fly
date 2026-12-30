@@ -163,3 +163,20 @@ def test_open_starts_where_a_file_was_last_opened(tmp_path, monkeypatch):
     third = start()
     third.server_close()
     assert now(third) == os.path.realpath(os.getcwd())
+
+
+def test_graphs(api, tmp_path):
+    api("tables", {"name": "t", "columns": {"x": [1, 2, 3], "g": ["a", "b", "b"]}})
+    made = api("tables/t/graph", {"x": "g"})["result"]
+    assert made["svg"].startswith("<svg") and made["graph_type"] == "bars" and made["code"] == 't.graph("g")'
+    path = tmp_path / "g.svg"
+    assert api("tables/t/save_graph", {"x": "g", "path": str(path)}) == {"saved": True} and path.exists()
+    assert api("tables/t/save_graph", {"x": "g", "path": str(path), "replace": False}) == {"saved": False}
+    assert "end in .svg" in api("tables/t/save_graph", {"x": "g"}, expect=400)["error"]
+    assert "Choose a column" in api("tables/t/graph", {}, expect=400)["error"]
+    drawn = api("tables/t/draw_graph", {"x": "x", "graph_type": "bars", "dark": True})
+    assert drawn["graph_type"] == "histogram" and drawn["problems"]["bars"] and "#1f232b" in drawn["svg"]
+    assert api("tables/t/draw_graph", {"x": "x", "stacked": True})["code"] == 't.graph("x")'
+    assert api("run", {"script": 't.graph("x")'})["graph"]["settings"]["x"] == "x"
+    assert "graph" not in api("run", {"script": "1"})
+    assert {x["name"] for x in api("commands")["graph_types"]} >= {"points", "bars"}

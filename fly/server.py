@@ -21,11 +21,13 @@ from . import formula as fx
 from . import values as v
 from .commands import COMMANDS, bind
 from .errors import StatError, suggest
+from .graph import GRAPH_COMMANDS, GRAPH_TYPES, STATISTICS, Drawing, Graph
 from .settings import read_settings, write_setting
 from .table import Table
 
 GUI = Path(__file__).parent / "gui"
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/graph.js": ("graph.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
 SAMPLE = str(Path(__file__).parent / "sample")
 MAX_ROWS = 10_000
@@ -44,6 +46,8 @@ def plain(value):
         return table_info(value) if value.workspace else {
             "columns": [{"name": c.name, "type": c.type} for c in value._state.columns],
             "rows": rows_of(value, 0, value.row_count)}
+    if isinstance(value, Graph):
+        return value.describe()
     if isinstance(value, dict):
         return {str(k) if k is not None else "": plain(x) for k, x in value.items()}
     if isinstance(value, (list, tuple)):
@@ -71,6 +75,8 @@ def catalogue():
     """Everything the software can do, for programs that want to look it up."""
     return {"version": __version__,
             "commands": [plain(c.describe()) for c in COMMANDS.values()],
+            "graph_commands": [plain(c.describe()) for c in GRAPH_COMMANDS.values()],
+            "graph_types": [{"name": k, "description": d} for k, d in GRAPH_TYPES.items()], "graph_statistics": list(STATISTICS),
             "functions": [plain(c.describe()) for _, c in language.BUILTINS.values()],
             "formula_functions": [{"name": f.name, "signature": f.signature, "group": f.group,
                                    "description": f.description} for f in fx.FUNCTIONS.values()],
@@ -153,6 +159,16 @@ class Session:
                 if not isinstance(body.get("script"), str):
                     raise Problem(400, 'Send the script as {"script": "..."}.')
                 return self.run(body["script"], body.get("echo", True))
+            case ["tables", name, "draw_graph"]:
+                return self.draw_graph(self.find(name), body)
+            case ["tables", name, "save_graph"]:
+                body = dict(body)
+                path, replace = body.pop("path", None), body.pop("replace", True)
+                graph = self.find(name).graph(**body)
+                if not replace and isinstance(path, str) and os.path.exists(os.path.expanduser(path)):
+                    return {"saved": False}
+                graph.save(path)
+                return {"saved": True}
             case ["tables", name, command]:
                 t = self.find(name)
                 if command not in COMMANDS:
@@ -161,6 +177,26 @@ class Session:
                     body = {**body, "other": self.find(body["other"])}
                 return {"result": plain(getattr(t, command)(**body))}
         raise Problem(404, "There is nothing at this address.")
+
+    @staticmethod
+    def draw_graph(table, body):
+        """A graph with what the window needs to answer the pointer. The graph is for looking at, so it isn't recorded.
+
+        A type of graph, or stacking, that no longer suits the columns gives way to one that does.
+        """
+        body = dict(body)
+        dark = bool(body.pop("dark", False))
+        try:
+            graph = table.graph(**body)
+        except StatError:
+            simpler = {k: x for k, x in body.items() if k not in ("graph_type", "stacked")}
+            if simpler == body:
+                raise
+            graph = table.graph(**simpler)
+        drawing = Drawing(graph, selection=True, dark=dark)
+        if graph.settings["stacked"] and not drawing.stackable:
+            graph = table.graph(**{k: x for k, x in body.items() if k != "stacked"})
+        return plain({**drawing.for_window(), "code": graph.code})
 
     def short_script(self):
         """The script for showing on screen, with very long lines cut. The script address gives all of it."""
@@ -179,11 +215,14 @@ class Session:
         return function(*bound.args, **bound.kwargs)
 
     def echo(self, value):
+        if isinstance(value, Graph):
+            self.graph = {"table": value.table.variable, "settings": {k: x for k, x in value.settings.items() if x is not None}}
         if not (isinstance(value, Table) and value.workspace):  # open tables can be looked at already
             self.output.append(language.show(value))
 
     def run(self, script, echo):
         self.output.clear()
+        self.graph = None
         self.interpreter.cancelled = False
         error, line = None, None
         try:
@@ -192,7 +231,7 @@ class Session:
             error = "Stopped."
         except StatError as e:
             error, line = str(e), getattr(e, "line", None)
-        return {"output": "\n".join(self.output), "error": error, "line": line}
+        return {"output": "\n".join(self.output), "error": error, "line": line, **({"graph": self.graph} if self.graph else {})}
 
 
 def number(query, name, usual):

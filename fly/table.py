@@ -784,6 +784,39 @@ class Table:
             Column("count", "number", v.to_array([k for _, k in used], "number")),
             Column("percent", "number", v.to_array([100 * k / total for _, k in used], "number"), decimals=1)])
 
+    # ------------------------------------------------------------ graphs
+
+    @command("Graphs", kind="query")
+    def graph(self, x=None, y=None, color=None, panels_across=None, panels_down=None, graph_type="auto", statistic="mean",
+              stacked=False, bin_width="auto", title=None, x_title=None, y_title=None, width=800, height=500):
+        """Draw a graph. In the window, this is GraphIt.
+
+        Give the graph a name to use it, such as g = t.graph("height"). Then g.save("height.svg") saves it as a
+        picture, and g.show() shows it in your web browser. Excluded rows, and rows with a missing value for x, y or
+        the panels, are left out.
+
+        x: The column across the graph.
+        y: The column up the graph.
+        color: The column that colors show: groups, or a continuous column for points.
+        panels_across: A column of groups. Each gets a panel of its own, side by side.
+        panels_down: A column of groups. Each gets a panel of its own, one below another.
+        graph_type: "points", "line_of_fit", "smooth_curve", "line", "bars", "histogram", "box_plot", "heatmap",
+            or "auto" for the one that suits the columns.
+        statistic: What a line or bars show of a continuous column: "mean", "median", "sum", "min" or "max".
+        stacked: Whether bars of different colors stand on top of each other. Only for counts and sums.
+        bin_width: How wide the ranges of a histogram are, in days for a date, or "auto".
+        title: The title. Left out, it names the columns. Use "" for none.
+        x_title: The title of the x axis. Left out, it names the column. Use "" for none.
+        y_title: The title of the y axis. Left out, it names the column. Use "" for none.
+        width: The width of the picture, from 200 to 4000.
+        height: The height of the picture, from 200 to 4000.
+        """
+        from .graph import SIZES, Graph
+        return Graph(self, {
+            "x": x, "y": y, "color": color, "panels_across": panels_across, "panels_down": panels_down, "graph_type": graph_type,
+            "statistic": statistic, "stacked": stacked, "bin_width": bin_width, "title": title, "x_title": x_title, "y_title": y_title,
+            "width": _whole(width, "The width", *SIZES), "height": _whole(height, "The height", *SIZES)})
+
     # ------------------------------------------------------------ new tables
 
     def _parts(self, columns, rows):

@@ -5,8 +5,8 @@ Statistical analysis software that is simple to use and consistent to program.
 You can work in a window, in a terminal, with scripts, or from other software. All four run the same commands on
 the same kind of data table, so anything you can do in one you can do in the others.
 
-This first version has the data table: opening and saving data, editing it, formulas, choosing and excluding rows,
-summaries, and reshaping and joining tables. Graphs come next, then one variable and two variable analysis.
+It has the data table (opening and saving data, editing it, formulas, choosing and excluding rows, summaries, and
+reshaping and joining tables) and GraphIt, for making graphs. One variable and two variable analysis come next.
 
 ## Install
 
@@ -33,6 +33,7 @@ On Windows, use `py` for `python3`, and `Scripts` for `bin`. Fly's only other re
 ## Learn
 
 - [Data tables](docs/data-tables.md): the ideas, and how to work with them in the window
+- [Graphs](docs/graphs.md): making graphs in GraphIt and in scripts
 - [The Fly language](docs/language.md): scripts and formulas
 - [Terminal and batch](docs/terminal-and-batch.md)
 - [Using Fly from other software](docs/api.md): the web API and Python

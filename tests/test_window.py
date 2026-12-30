@@ -151,7 +151,7 @@ def test_copy_and_paste_make_a_table(page, server):
     cell(page, 1, 0).click()
     cell(page, 2, 1).click(modifiers=["Shift"])
     page.keyboard.press(f"{COMMAND}+c")
-    page.wait_for_function("navigator.clipboard.readText().then(t => t === 'Ana\\t34\\nBen\\t')")
+    until(page, "navigator.clipboard.readText().then(t => t === 'Ana\\t34\\nBen\\t')")
     cell(page, 3, 0).click()
     press(page, "Paste", "#toolbar")
     expect(cell(page, 4, 0)).to_have_text("Ben")
@@ -326,7 +326,7 @@ t.add_column("later", formula: {d})"""})
         page.wait_for_function("e => e.scrollWidth <= e.clientWidth", arg=cell(page, 1, i).element_handle())
     api("tables/t/set_cells", {"row": 1, "column": "d", "values": "2026-12-28 23:58:58"})
     expect(cell(page, 1, 0)).to_have_text("2026-12-28 23:58:58")
-    page.wait_for_function("""() => { const e = document.querySelector('.cell[data-row="1"][data-col="0"]'); return e.scrollWidth <= e.clientWidth; }""")
+    until(page, """() => { const e = document.querySelector('.cell[data-row="1"][data-col="0"]'); return e.scrollWidth <= e.clientWidth; }""")
 
 
 def test_choosing_the_decimal_mark(page, server, tmp_path):
@@ -513,3 +513,200 @@ def test_the_folder_box_is_left_alone_while_it_is_in_use(page):
     expect(where).to_have_value("")
     where.blur()  # nothing was written, so it shows where the tree is
     expect(where).to_have_value(os.path.realpath(os.getcwd()))
+
+
+# ---------------------------------------------------------------- GraphIt
+
+@pytest.fixture
+def graphit(page, penguins):
+    press(page, "GraphIt", "#toolbar")
+    expect(page.locator("#graph-picture .start")).to_be_visible()
+    return penguins
+
+
+def put(page, place, name):
+    page.locator("#graph-columns").get_by_role("button", name=f"{place}: {name}", exact=True).click()
+
+
+def code(page, text):
+    expect(page.locator("#graph-code")).to_have_value(text)
+
+
+def until(page, condition):
+    """Wait for something in the page. (Playwright's own way needs eval, which the window doesn't allow.)"""
+    for _ in range(100):
+        if page.evaluate(condition):
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(f"This never came true: {condition}")
+
+
+def in_panel(page, across, down):
+    """A place in the first panel, as shares of its width and height, on the screen."""
+    f, box = page.evaluate("shown.frames[0]"), page.locator("#graph-area").bounding_box()
+    return box["x"] + f["left"] + across * f["width"], box["y"] + f["top"] + down * f["height"]
+
+
+def test_making_a_graph(page, graphit):
+    put(page, "X", "bill_length_mm")
+    code(page, 'penguins.graph("bill_length_mm")')
+    put(page, "Y", "body_mass_g")
+    put(page, "Color", "species")
+    code(page, 'penguins.graph("bill_length_mm", y: "body_mass_g", color: "species")')
+    expect(page.locator("#graph-facts")).to_contain_text("2 rows are left out")
+    press(page, "Line of fit", "#graph-settings")
+    expect(page.locator("#graph-facts")).to_contain_text("Adelie: body_mass_g = ")
+    put(page, "Panels across", "island")
+    until(page, "shown?.frames.length === 3")
+    page.locator("#graph-title").fill("Mass")
+    page.keyboard.press("Enter")
+    expect(page.locator("#graph-picture")).to_contain_text("Mass")
+    press(page, "Swap X and Y", "#graph-settings")
+    code(page, 'penguins.graph("body_mass_g", y: "bill_length_mm", color: "species", panels_across: "island", graph_type: "line_of_fit", title: "Mass")')
+    put(page, "Y", "body_mass_g")  # a column moves from one axis to the other
+    code(page, 'penguins.graph(y: "body_mass_g", color: "species", panels_across: "island", title: "Mass")')
+    press(page, "Start over", "#graph-settings")
+    expect(page.locator("#graph-picture .start")).to_be_visible()
+    assert graphit.log == [graphit.log[0]]  # looking at graphs is not recorded
+
+
+def test_settings_of_graphs(page, graphit):
+    put(page, "X", "species")
+    press(page, "Stacked", "#graph-settings")
+    code(page, 'penguins.graph("species", stacked: true)')
+    put(page, "Y", "body_mass_g")  # a box plot can't be stacked
+    code(page, 'penguins.graph("species", y: "body_mass_g")')
+    press(page, "Bars", "#graph-settings")
+    press(page, "median", "#graph-settings")
+    code(page, 'penguins.graph("species", y: "body_mass_g", graph_type: "bars", statistic: "median")')
+    press(page, "Histogram", "#graph-settings")
+    expect(page.locator("#message")).to_contain_text("A histogram needs")
+    press(page, "Start over", "#graph-settings")
+    put(page, "X", "body_mass_g")
+    code(page, 'penguins.graph("body_mass_g")')
+    press(page, "Narrower", "#graph-settings")
+    code(page, 'penguins.graph("body_mass_g", bin_width: 200)')
+    put(page, "Panels down", "bill_length_mm")  # too many panels, so it goes back
+    expect(page.locator("#message")).to_contain_text("there can be 12 panels")
+    code(page, 'penguins.graph("body_mass_g", bin_width: 200)')
+    expect(page.locator('[data-place="panels_down"][data-name=""]')).to_have_attribute("aria-pressed", "true")
+    page.get_by_role("button", name="Treat body_mass_g as nominal").click()
+    logged(page, 'penguins.set_column("body_mass_g", measure: "nominal")')
+    until(page, "shown?.graph_type === 'bars'")
+
+
+def test_selecting_in_a_graph(page, graphit):
+    put(page, "X", "bill_length_mm")
+    put(page, "Y", "body_mass_g")
+    code(page, 'penguins.graph("bill_length_mm", y: "body_mass_g")')
+    page.mouse.move(*in_panel(page, .5, -.004))
+    page.mouse.move(*in_panel(page, .5, .01))
+    page.mouse.down()
+    page.mouse.move(*in_panel(page, .7, .4), steps=3)
+    expect(page.locator("#graph-box")).to_be_visible()
+    page.mouse.up()
+    logged(page, "penguins.select_rows({bill_length_mm >= ")
+    chosen = graphit.selected_rows
+    assert chosen and all(graphit.column_values("body_mass_g", chosen))
+    x, y, row = page.evaluate("[shown.spots.x[4], shown.spots.y[4], shown.spots.row[4]]")
+    box = page.locator("#graph-area").bounding_box()
+    page.mouse.move(box["x"] + x, box["y"] + y)
+    expect(page.locator("#graph-tip")).to_contain_text("body_mass_g: ")
+    page.mouse.down()
+    page.mouse.up()
+    expect(page.locator("#counts")).to_contain_text("1 selected")
+    assert graphit.selected_rows == [row]
+    page.mouse.move(*in_panel(page, .02, .02))
+    page.mouse.down()
+    page.mouse.up()
+    expect(page.locator("#counts")).to_contain_text("0 selected")
+
+
+def test_selecting_bars_and_the_legend(page, graphit):
+    put(page, "X", "species")
+    code(page, 'penguins.graph("species")')
+    page.locator('#graph-picture rect[data-rows*="Gentoo"]').click()
+    expect(page.locator("#counts")).to_contain_text("124 selected")
+    page.locator('#graph-picture rect[data-rows*="Adelie"]').first.click(modifiers=["Shift"])
+    expect(page.locator("#counts")).to_contain_text("276 selected")
+    put(page, "Color", "sex")
+    page.locator('#graph-picture rect[data-tip*="Click to select"]').first.click()
+    expect(page.locator("#counts")).to_contain_text("165 selected")
+    press(page, "Exclude", "#toolbar")
+    expect(page.locator("#counts")).to_contain_text("165 excluded")
+    press(page, "Data table", "#toolbar")
+    expect(cell(page, 1, 0)).to_be_visible()
+
+
+def test_saving_a_graph(page, graphit, tmp_path):
+    path = tmp_path / "mass.svg"
+    put(page, "Y", "body_mass_g")
+    code(page, 'penguins.graph(y: "body_mass_g")')
+    page.locator("#graph-path").fill(str(path)[:-4])
+    press(page, "Save picture")
+    expect(page.locator("#message")).to_contain_text("Saved as")
+    assert path.read_text(encoding="utf-8").startswith("<svg")
+    logged(page, 'penguins.graph(y: "body_mass_g", width: ')
+    path.write_text("old")
+    press(page, "Save picture")
+    expect(page.locator("#message")).to_contain_text("already a file")
+    assert path.read_text() == "old"
+    press(page, "Replace it")
+    expect(page.locator("#message")).to_contain_text("Saved as")
+    assert path.read_text(encoding="utf-8").startswith("<svg")
+
+
+def test_a_graph_from_a_command_opens_in_graphit(page, penguins):
+    page.fill("#commands", 'penguins.graph("species", color: "sex")')
+    press(page, "Run")
+    code(page, 'penguins.graph("species", color: "sex")')
+    expect(page.locator("#output")).to_contain_text("Graph of penguins: bars")
+    press(page, "Rename", "#toolbar")  # a button with settings goes back to the table
+    expect(page.locator("#panel")).to_be_visible()
+
+
+CONTROLS = """[...document.querySelectorAll("#graph-columns button, #graph-settings button, #graph-settings input")]
+    .map(b => [b.getAttribute("aria-label") || b.textContent, b.disabled, b.offsetParent !== null].join())"""
+
+
+def test_the_controls_never_change(page, graphit):
+    before = page.evaluate(CONTROLS)
+    assert len(before) > 60 and all(b.endswith("false,true") for b in before)
+    for place, name in [("X", "species"), ("Y", "body_mass_g"), ("Color", "sex"), ("Panels across", "island"), ("Panels down", "year"), ("X", "nothing"),
+                        ("Y", "nothing"), ("X", "flipper_length_mm"), ("Y", "body_mass_g"), ("Color", "nothing"), ("Panels down", "nothing")]:
+        put(page, place, name)
+        until(page, "shownKey && !busy")
+        assert page.evaluate(CONTROLS) == before
+    inside = page.evaluate("[...document.querySelectorAll('[data-place]')].filter(b => b.closest('#graph-area')).length")
+    assert inside == 0
+
+
+def test_a_graph_changes_only_when_a_button_is_pressed(page, graphit):
+    put(page, "X", "bill_length_mm")
+    put(page, "Y", "body_mass_g")
+    code(page, 'penguins.graph("bill_length_mm", y: "body_mass_g")')
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if "draw_graph" in r.url else None)
+    picture = page.locator("#graph-picture").inner_html()
+    for button in page.locator("#graph-columns button, #graph-settings button").all():
+        button.hover()
+        button.focus()
+    page.wait_for_timeout(200)
+    assert page.locator("#graph-picture").inner_html() == picture and asked == []
+
+
+def test_columns_can_not_be_dragged(page, graphit):
+    put(page, "X", "bill_length_mm")
+    code(page, 'penguins.graph("bill_length_mm")')
+    settings = page.evaluate("JSON.stringify(graph())")
+    for start in (page.locator("#graph-columns th[scope=row]", has_text="species"), page.get_by_role("button", name="Color: species", exact=True)):
+        start.hover()
+        page.mouse.down()
+        for spot in ((.5, .5), (.01, .5), (.5, .99)):
+            page.mouse.move(*in_panel(page, *spot), steps=2)
+        page.mouse.up()
+    assert page.evaluate("JSON.stringify(graph())") == settings
+    gui = os.path.join(os.path.dirname(fly.__file__), "gui")
+    for name in os.listdir(gui):
+        text = open(os.path.join(gui, name), encoding="utf-8").read()
+        assert not re.search(r"draggable|dragstart|dragover|dragenter|dataTransfer|[\"']drop[\"']", text), name

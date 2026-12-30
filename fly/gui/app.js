@@ -16,6 +16,7 @@ let current = null;          // variable of the table on show
 let told = new Set();        // the tables whose notes have been shown
 let view = {};               // per table: chosen columns, cell, scroll, pages, widths
 let panel = "column", panelKey = "", busy = 0;
+let looking = "data";        // what the middle of the window shows: "data" or "graph"
 
 function h(tag, props = {}, ...children) {
   const e = document.createElement(tag);
@@ -97,11 +98,13 @@ function v() {
 
 const here = () => !!table();
 const picked = () => here() && table().selected > 0;
-const chosen = () => here() && v().columns.length > 0;
+const atData = () => here() && looking === "data";
+const chosen = () => atData() && v().columns.length > 0;
 const TOOLS = [
   ["File", ["Open", "open"], ["New table", newTable], ["Save", "save", here], ["Rename", "rename", here]],
+  ["Show", ["Data table", () => look("data"), () => true, () => looking === "data"], ["GraphIt", () => look("graph"), here, () => looking === "graph"]],
   ["Edit", ["Undo", () => command("undo"), () => table()?.can_undo], ["Redo", () => command("redo"), () => table()?.can_redo],
-    ["Copy", () => copy(), here], ["Paste", pasteButton, here], ["Clear", clearCells, here]],
+    ["Copy", () => copy(), atData], ["Paste", pasteButton, atData], ["Clear", clearCells, atData]],
   ["Rows", ["Add rows", "add_rows", here], ["Delete rows", () => command("delete_rows"), picked],
     ["Exclude", () => command("exclude_rows"), picked], ["Include", () => command("include_rows"), picked],
     ["Sort", "sort", () => here() && table().columns.length], ["Fill", "fill", picked]],
@@ -119,13 +122,19 @@ const move = by => command("move_column", { column: v().columns[0], position: pl
 
 function drawTools() {
   $("toolbar").replaceChildren(...TOOLS.map(([group, ...tools]) => h("fieldset", {}, h("legend", {}, group),
-    tools.map(([label, act, ready = () => true]) => h("button", {
-      type: "button", disabled: !ready(), pressed: panel === act,
-      onclick: typeof act === "string" ? () => { panel = panel === act ? "column" : act; panelKey = ""; draw(); } : () => act(),
+    tools.map(([label, act, ready = () => true, on = () => looking === "data" && panel === act]) => h("button", {
+      type: "button", disabled: !ready(), pressed: on(),
+      onclick: typeof act === "string" ? () => { panel = on() ? "column" : act; looking = "data"; panelKey = ""; draw(); } : () => act(),
     }, label)))));
 }
 
+function look(at) {
+  looking = at; draw();
+  if (at === "data" && table()) { grid.scrollTop = v().top; grid.scrollLeft = v().left; }
+}
+
 async function newTable() {
+  looking = "data";
   await attempt(async () => {
     const made = await api("tables", { name: "New table", columns: { "Column 1": [], "Column 2": [], "Column 3": [] } });
     await refresh(); show(made.variable);
@@ -246,6 +255,7 @@ function later() { cancelAnimationFrame(frame); frame = requestAnimationFrame(dr
 
 function drawGrid() {
   const t = table();
+  if (looking !== "data") return;
   if (!t) {
     grid.replaceChildren(h("div", { className: "start" }, h("p", {}, "Open a data file, or make a new table and type or paste into it."),
       h("button", { className: "main", onclick: () => { panel = "open"; draw(); } }, "Open a file"),
@@ -329,7 +339,7 @@ function moveTo(row, col, extend = false) {
   later();
 }
 
-grid.addEventListener("scroll", () => { if (table()) { v().top = grid.scrollTop; v().left = grid.scrollLeft; later(); } });
+grid.addEventListener("scroll", () => { if (table() && looking === "data") { v().top = grid.scrollTop; v().left = grid.scrollLeft; later(); } });
 new ResizeObserver(later).observe(grid);
 
 grid.addEventListener("mousedown", e => {
@@ -876,13 +886,16 @@ function output(text) { $("output").textContent = text; $("output").scrollTop = 
 function run() {
   const script = $("commands").value;
   if (!script.trim()) return;
+  let made = null;   // the last graph that a line was the value of
   return attempt(async () => {
     $("run").disabled = true;
     try {
-      const { output: text, error } = await api("run", { script });
+      const { output: text, error, graph } = await api("run", { script });
       output([text, error && "Error: " + error].filter(Boolean).join("\n") || "Done.");
+      made = graph;
     } finally { $("run").disabled = false; }
     await refresh();
+    if (made && state.tables.some(t => t.variable === made.table)) openGraph(made.table, made.settings);
   });
 }
 
@@ -898,10 +911,15 @@ function draw() {
     for (const k of ["col", "col2"]) w[k] = Math.max(0, Math.min(w[k], t.columns.length - 1));
     for (const k of ["row", "row2"]) w[k] = Math.max(1, Math.min(w[k], t.rows + 1));
   }
+  if (!t) looking = "data";
+  $("grid").hidden = $("panel").hidden = looking !== "data";
+  $("graphit").hidden = looking !== "graph";
+  document.querySelector("footer").classList.toggle("short", looking === "graph");
   document.title = t ? `${t.name} - Fly` : "Fly";
   drawTools(); drawTables(); drawCounts(); drawPanel();
   if ($("script").textContent !== state.script) { $("script").textContent = state.script; $("script").scrollTop = 1e9; }
   later();
+  if (looking === "graph") drawGraphIt();
 }
 
 /* Other programs can change the same tables through the API, so look for news. */

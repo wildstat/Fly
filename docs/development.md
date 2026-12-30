@@ -17,6 +17,7 @@ window (fly/gui)  other programs     terminal  batch  Python
                     \                     /
                      commands (table.py, commands.py)
                                   |
+     graphs (graph.py, draw.py)
      columns (column.py)  formulas (formula.py)  statistics (stats.py)  files (files.py)
 ```
 
@@ -40,8 +41,24 @@ fails can always be taken back. Undo keeps 100 steps, or fewer if they need more
 | Rows count from 1 | The first row in the window is row 1 |
 | Rows can be selected or excluded, and nothing else | JMP also has hidden and labelled rows. Two states cover most needs |
 
+## Graphs
+
+`graph.py` turns a table and some settings into marks, then into SVG with the tools in `draw.py`. The window shows the same
+picture that is saved, so the two can't differ. For the window only, each mark also carries the condition that selects its
+rows. `gui/graph.js` holds the buttons, and turns clicks into `select_rows`.
+
+Rules for GraphIt:
+
+- Columns are chosen with buttons outside the graph. They are never dragged.
+- The graph changes only when a button is pressed. Pointing at a choice shows nothing of its result.
+- The buttons are the same whatever is chosen. None appears, disappears or is switched off.
+- A graph has one type at a time.
+
+Ask the project owner before changing any of these, or before adding a charting library. `tests/test_window.py` checks them.
+
 ## Limits
 
+- Graphs are saved only as `.svg`. Axes can't yet have their own limits or a log scale.
 - Everything is held in memory. A table of a million rows works; tens of millions may not.
 - Fly can't yet open Excel, JMP, SAS or SPSS files. Save them as `.csv` first.
 - Dates have no time zone, and times are kept to the second.

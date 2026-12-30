@@ -250,6 +250,33 @@ The distinct values in a column, with how often each appears. Excluded rows are 
 | --- | --- |
 | `column` | The column to look at. |
 
+## Graphs
+
+### graph
+
+`table.graph(x: missing, y: missing, color: missing, panels_across: missing, panels_down: missing, graph_type: "auto", statistic: "mean", stacked: false, bin_width: "auto", title: missing, x_title: missing, y_title: missing, width: 800, height: 500)`
+
+Draw a graph. In the window, this is GraphIt.
+
+Give the graph a name to use it, such as g = t.graph("height"). Then g.save("height.svg") saves it as a picture, and g.show() shows it in your web browser. Excluded rows, and rows with a missing value for x, y or the panels, are left out.
+
+| Setting | Meaning |
+| --- | --- |
+| `x` (optional) | The column across the graph. |
+| `y` (optional) | The column up the graph. |
+| `color` (optional) | The column that colors show: groups, or a continuous column for points. |
+| `panels_across` (optional) | A column of groups. Each gets a panel of its own, side by side. |
+| `panels_down` (optional) | A column of groups. Each gets a panel of its own, one below another. |
+| `graph_type` (optional) | "points", "line_of_fit", "smooth_curve", "line", "bars", "histogram", "box_plot", "heatmap", or "auto" for the one that suits the columns. |
+| `statistic` (optional) | What a line or bars show of a continuous column: "mean", "median", "sum", "min" or "max". |
+| `stacked` (optional) | Whether bars of different colors stand on top of each other. Only for counts and sums. |
+| `bin_width` (optional) | How wide the ranges of a histogram are, in days for a date, or "auto". |
+| `title` (optional) | The title. Left out, it names the columns. Use "" for none. |
+| `x_title` (optional) | The title of the x axis. Left out, it names the column. Use "" for none. |
+| `y_title` (optional) | The title of the y axis. Left out, it names the column. Use "" for none. |
+| `width` (optional) | The width of the picture, from 200 to 4000. |
+| `height` (optional) | The height of the picture, from 200 to 4000. |
+
 ## New tables
 
 ### subset
@@ -378,6 +405,39 @@ Take back the last change to this table.
 `table.redo()`
 
 Repeat the last change that was undone.
+
+## Commands for a graph
+
+A graph is what `table.graph(...)` gives.
+
+### save
+
+`graph.save(path)`
+
+Save the graph as a picture, replacing any file already there.
+
+| Setting | Meaning |
+| --- | --- |
+| `path` | Where to save. The name must end in .svg, a format that stays sharp at any size and that web browsers and most word processors can show. |
+
+### show
+
+`graph.show()`
+
+Show the graph in your web browser.
+
+## Types of graph
+
+| Name | Shows |
+| --- | --- |
+| `points` | One point for each row |
+| `line_of_fit` | Points, with the least squares line and the 95% confidence band for its mean |
+| `smooth_curve` | Points, with a smooth curve (loess: local straight lines, each through the nearest two thirds of the points) |
+| `line` | A line joining the statistic of y at each x |
+| `bars` | A bar for each group: its number of rows, or a statistic of the other column |
+| `histogram` | How many rows fall in each range of values |
+| `box_plot` | The median, the quartiles, and lines to the last values within 1.5 box lengths |
+| `heatmap` | Darker colors where more rows share the same x and y |
 
 ## Facts about a table
 
