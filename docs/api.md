@@ -29,7 +29,8 @@ variable.
 | `POST /api/stop` | Stop the script that is running |
 | `GET /api/script` | The script of everything done so far |
 | `POST /api/save_script` | Save that script: `{"path": "..."}` |
-| `GET /api/files?folder=PATH` | The files that can be opened in a folder |
+| `GET /api/files?folder=PATH` | The folders, and the files that can be opened, in a folder. Without `folder`, the folder a file was last opened from |
+| `GET /api/places` | Where looking for a file can begin: your home folder and the top of each disk |
 | `GET /api/commands` | Every command, setting and function, for programs that look them up |
 | `POST /api/quit` | Stop the server |
 

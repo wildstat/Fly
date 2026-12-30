@@ -17,14 +17,15 @@ from .table import Table
 from .values import MISSING_WORDS as _MISSING_WORDS
 from .workspace import Workspace
 
-__version__ = "0.1.0"
+__version__ = "0.1.6"
 __all__ = ["open", "table", "run", "sample", "StatError", "Table", "Workspace"]
 
 
-def open(path, name=None, header=True, missing=_MISSING_WORDS):
+def open(path, name=None, header=True, missing=_MISSING_WORDS, decimal_mark="auto"):
     """Open a .flytable, .csv, .tsv or .txt file as a table."""
-    out = _language.open_file(path, name, header, missing)
-    out._record(f"{out.variable} = {_language._open_code(path, name, header, missing)}")
+    settings = path, name, header, missing, decimal_mark
+    out = _language.open_file(*settings)
+    out._record(f"{out.variable} = {_language._open_code(*settings)}")
     return out
 
 

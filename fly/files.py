@@ -4,13 +4,14 @@ import csv
 import io
 import json
 import os
+import re
 from pathlib import Path
 
 import numpy as np
 
 from . import values as v
 from .column import Column
-from .errors import StatError
+from .errors import StatError, choose
 from .table import Table
 
 TEXT_KINDS = {".csv": ",", ".tsv": "\t", ".txt": None}
@@ -29,13 +30,14 @@ def _explain(error, path, doing):
     return StatError(f'Can\'t {doing} "{path}": {reasons.get(type(error), error.strerror or error)}.')
 
 
-def open_table(path, name=None, header=True, missing=v.MISSING_WORDS):
-    table = _open(path, name, header, missing)
+def open_table(path, name=None, header=True, missing=v.MISSING_WORDS, decimal_mark="auto"):
+    choose(decimal_mark, v.DECIMAL_MARKS, "decimal mark")
+    table = _open(path, name, header, missing, decimal_mark)
     table._saved = table._state
     return table
 
 
-def _open(path, name, header, missing):
+def _open(path, name, header, missing, decimal_mark):
     path = _path(path)
     try:
         raw = path.read_bytes()
@@ -45,7 +47,7 @@ def _open(path, name, header, missing):
         return _read_native(raw, path, name)
     if path.suffix.lower() not in TEXT_KINDS:
         raise StatError(f'Can\'t open "{path.name}". Fly opens .csv, .tsv, .txt and .flytable files.')
-    return read_text(raw, name or path.stem, TEXT_KINDS[path.suffix.lower()], header, missing)
+    return read_text(raw, name or path.stem, TEXT_KINDS[path.suffix.lower()], header, missing, decimal_mark)
 
 
 def _decode(raw):
@@ -57,24 +59,67 @@ def _decode(raw):
         return raw.decode("cp1252", errors="replace")
 
 
-def _delimiter(text):
+def _delimiter(text, decimal_mark="auto"):
     """The separator that divides the first lines most evenly."""
     sample = [r for r in text[:20000].splitlines() if r.strip()][:20]
-    best, score = ",", 0
+    best, score, commas = ",", 0, 0
     for d in (",", "\t", ";", "|"):
         counts = [len(r) - 1 for r in csv.reader(sample, delimiter=d)]
         if counts and min(counts) > 0 and min(counts) * (2 if len(set(counts)) == 1 else 1) > score:
             best, score = d, min(counts) * (2 if len(set(counts)) == 1 else 1)
+        if d == ",":
+            commas = score
+    if best == "," and "," in text and not re.search(r"(?<!\d),|,(?!\d)", "\n".join(sample)):
+        # Every comma is inside a number, so they may be decimal marks: 1,5;2,5
+        others = [d for d in ("\t", ";", "|") if all(d in r for r in sample)]
+        if others:
+            return others[0]
+        if not commas or decimal_mark == ",":
+            return "\t"  # one column
     return best
 
 
-def read_text(raw, name, delimiter=None, header=True, missing=v.MISSING_WORDS):
+def _choose_marks(columns, delimiter, decimal_mark):
+    """Decide the decimal mark of each column of text. Returns the marks and notes about them.
+
+    1,5 can only be a decimal comma and 1,234.5 can only be a decimal point, but 1,234 could be either. A column
+    that could be either follows the other columns. If they don't settle it, its mark is None and it stays text.
+    """
+    possible = [v.possible_marks(c) for c in columns]
+    if decimal_mark != "auto":
+        other = "," if decimal_mark == "." else "."
+        return [decimal_mark] * len(columns), [
+            (i, f'kept as text, because its values are not numbers with "{decimal_mark}" as the decimal mark')
+            for i, p in enumerate(possible) if p == other]
+    settled = {p for p in possible if len(p) == 1}
+    marks, notes = [], []
+    for i, (cells, p) in enumerate(zip(columns, possible)):
+        marked = [c.strip() for c in cells if c and ("," in c or "." in c)] if p else []
+        if len(p) < 2:
+            mark = p or "."
+        elif len(settled) == 1:
+            mark = next(iter(settled))
+        elif delimiter == ";" or any("," in c for c in marked):
+            mark = None
+        else:
+            mark = "."  # 1.234 in a file without semicolons is an ordinary decimal
+        marks.append(mark)
+        if mark == ",":
+            notes.append((i, f"read with a decimal comma, so {marked[0]} is {v.show(v.parse_number(marked[0], ','))}"))
+        elif mark is None:
+            one, other = (v.show(v.parse_number(marked[0], m)) for m in ".,")
+            notes.append((i, f"kept as text, because {marked[0]} could be {one} or {other}. To read it as numbers, open the "
+                             "file again and choose a point or a comma as the decimal mark"))
+    return marks, notes
+
+
+def read_text(raw, name, delimiter=None, header=True, missing=v.MISSING_WORDS, decimal_mark="auto"):
     """Read delimited text, deciding each column's type from all of its values."""
     text = _decode(raw)
     missing = {missing} if isinstance(missing, str) else set(missing or ())
     missing.add("")
     if delimiter != "\t":
-        delimiter = _delimiter(text)
+        delimiter = _delimiter(text, decimal_mark)
     csv.field_size_limit(10_000_000)
     reader, rows, lines = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter), [], []
     try:
@@ -110,9 +155,11 @@ def read_text(raw, name, delimiter=None, header=True, missing=v.MISSING_WORDS):
             notes.append(f'Column {i + 1} was named "{x}" because its name was {"blank" if not names[i] else "repeated"}.')
         final.append(x)
     columns = []
-    for i, x in enumerate(final):
-        cells = [r[i] if i < len(r) else "" for r in rows]
-        type, data, note = v.guess([None if c.strip() in missing else c for c in cells])
+    cells = [[None if i >= len(r) or r[i].strip() in missing else r[i] for r in rows] for i in range(len(final))]
+    marks, mark_notes = _choose_marks(cells, delimiter, decimal_mark)
+    notes += [f'"{final[i]}" was {note}.' for i, note in mark_notes]
+    for x, texts, mark in zip(final, cells, marks):
+        type, data, note = v.guess(texts, mark)
         if note:
             notes.append(f'"{x}" was {note}.')
         columns.append(Column(x, type, data))

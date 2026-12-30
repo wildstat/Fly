@@ -37,6 +37,12 @@ def test_terminal():
     assert code == 0 and "344" in out and "[1, 2]" in out and "yes" in out and 'Nothing is called "nope"' in out and "not closed" in out
 
 
+def test_terminal_shows_notes_about_a_file(tmp_path):
+    (tmp_path / "x.csv").write_text("a;b\n1,5;2\n")
+    out = call("terminal", tmp_path / "x.csv", text="1\n")[1]
+    assert out.count('Note: "a" was read with a decimal comma') == 1
+
+
 def test_completions():
     i = Interpreter()
     i.run(f'p = open("{fly.sample().replace(chr(92), "/")}")')

@@ -8,6 +8,7 @@ class Workspace:
     def __init__(self):
         self.tables = []
         self.log = []
+        self.last_opened = None  # the path of the last file opened
         self.naming = None  # the variable a script is about to put the next new table in
 
     def add(self, table):
