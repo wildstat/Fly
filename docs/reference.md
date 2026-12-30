@@ -399,7 +399,7 @@ Show values on one line.
 
 ### open
 
-`open(path, name: missing, header: true, missing: ["", "NA", "N/A", "NaN", "nan", "NULL", "null", "."])`
+`open(path, name: missing, header: true, missing: ["", "NA", "N/A", "NaN", "nan", "NULL", "null", "."], decimal_mark: "auto")`
 
 Open a file as a table.
 
@@ -409,6 +409,7 @@ Open a file as a table.
 | `name` (optional) | What to call the table. Left out, it is named after the file. |
 | `header` (optional) | Whether the first line of a text file holds the column names. |
 | `missing` (optional) | The words that stand for a missing value in a text file. |
+| `decimal_mark` (optional) | How decimals are written in a text file: "." for 1.5, "," for 1,5, or "auto" to decide from the values. |
 
 ### table
 

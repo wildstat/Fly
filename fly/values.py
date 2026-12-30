@@ -19,10 +19,12 @@ import numpy as np
 from .errors import StatError
 
 TYPES = ("number", "text", "date")
+DECIMAL_MARKS = ("auto", ".", ",")
 MISSING_WORDS = ("", "NA", "N/A", "NaN", "nan", "NULL", "null", ".")
 
 _NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?")
-_GROUPED = re.compile(r"[+-]?\d{1,3}(,\d{3})+(\.\d*)?")
+_GROUPED = re.compile(r"[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d*)?")
+_SWAP = str.maketrans(",.", ".,")
 _ISO = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?Z?)?")
 _SLASH = re.compile(r"(\d{1,2})[/.](\d{1,2})[/.](\d{4})(?: (\d{1,2}):(\d{2})(?::(\d{2}))?)?")
 
@@ -43,9 +45,11 @@ def is_missing(data):
     return np.isnat(data) if data.dtype.kind == "M" else np.isnan(data)
 
 
-def parse_number(text):
-    """Read text as a number, or return None if it is not one."""
+def parse_number(text, decimal_mark="."):
+    """Read text as a number, or return None if it is not one. The other mark can group thousands."""
     text = text.strip()
+    if decimal_mark == ",":
+        text = text.translate(_SWAP)
     if _NUMBER.fullmatch(text):
         value = float(text)
     elif _GROUPED.fullmatch(text):
@@ -168,7 +172,15 @@ def show_all(data, decimals=None):
     return [show(v, decimals) for v in data.tolist()] if data.dtype != object else [v or "" for v in data]
 
 
-def guess(texts):
+def possible_marks(texts):
+    """The decimal marks with which every one of these texts is a number. Empty if no mark appears in them."""
+    present = [t for t in texts if t is not None]
+    if not any("," in t or "." in t for t in present):
+        return ""
+    return "".join(m for m in ".," if all(parse_number(t, m) is not None for t in present))
+
+
+def guess(texts, decimal_mark="."):
     """Decide the type of a list of text values (None = missing) and convert them.
 
     Returns (type, array, note). The note explains any decision the user may
@@ -177,13 +189,14 @@ def guess(texts):
     present = [t for t in texts if t is not None]
     if not present:
         return "number", empty("number", len(texts)), None
-    if all(parse_number(t) is not None for t in present):
+    numbers = [None if t is None else parse_number(t, decimal_mark) for t in texts]
+    if all(x is not None for x, t in zip(numbers, texts) if t is not None):
         stripped = [t.strip().lstrip("+-") for t in present]
         if any(len(t) > 1 and t[0] == "0" and t.isdigit() for t in stripped):
             return "text", _text(texts), "kept as text because some values start with 0, like a code"
         if any(t.isdigit() and len(t) > 15 for t in stripped):
             return "text", _text(texts), "kept as text because the numbers are too long to store exactly"
-        data = np.array([np.nan if t is None else parse_number(t) for t in texts], dtype=float)
+        data = np.array([np.nan if x is None else x for x in numbers], dtype=float)
         return "number", data, None
     if all(parse_date(t) is not None or parse_date(t, True) is not None for t in present):
         month_first = all(parse_date(t) is not None for t in present)

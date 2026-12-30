@@ -443,26 +443,29 @@ def _builtin(group):
 
 
 @_builtin("Tables")
-def _open(run, path, name=None, header=True, missing=v.MISSING_WORDS):
+def _open(run, path, name=None, header=True, missing=v.MISSING_WORDS, decimal_mark="auto"):
     """Open a file as a table.
 
     path: The file: .flytable, .csv, .tsv or .txt.
     name: What to call the table. Left out, it is named after the file.
     header: Whether the first line of a text file holds the column names.
     missing: The words that stand for a missing value in a text file.
+    decimal_mark: How decimals are written in a text file: "." for 1.5, "," for 1,5, or "auto" to decide from the values.
     """
-    return run.workspace.add(_with_origin(open_file(path, name, header, missing), _open_code(path, name, header, missing)))
+    settings = path, name, header, missing, decimal_mark
+    return run.workspace.add(_with_origin(open_file(*settings), _open_code(*settings)))
 
 
-def open_file(path, name=None, header=True, missing=v.MISSING_WORDS):
+def open_file(path, name=None, header=True, missing=v.MISSING_WORDS, decimal_mark="auto"):
     from . import files
-    return files.open_table(path, name, header, missing)
+    return files.open_table(path, name, header, missing, decimal_mark)
 
 
-def _open_code(path, name, header, missing):
+def _open_code(path, name, header, missing, decimal_mark="auto"):
     from .commands import code
     extra = "".join(f", {k}: {code(x)}" for k, x, usual in
-                    (("name", name, None), ("header", bool(header), True), ("missing", missing, v.MISSING_WORDS)) if x != usual)
+                    (("name", name, None), ("header", bool(header), True), ("missing", missing, v.MISSING_WORDS),
+                     ("decimal_mark", decimal_mark, "auto")) if x != usual)
     return f"open({code(str(path))}{extra})"
 
 

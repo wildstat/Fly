@@ -43,6 +43,7 @@ h2 { font-size: 12px; font-weight: 600; margin: 0 0 6px; }
 main { flex: 1; display: flex; min-height: 0; }
 #grid { flex: 1; min-width: 0; overflow: auto; position: relative; background: var(--surface); outline: none; user-select: none; -webkit-user-select: none; }
 #grid .cell, #grid .head, #grid .num { position: absolute; height: 26px; line-height: 25px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-right: 1px solid var(--soft); border-bottom: 1px solid var(--soft); }
+#grid .measure { top: 0; left: 0; height: auto; overflow: visible; white-space: pre; visibility: hidden; font-variant-numeric: tabular-nums; }
 #grid .cell { cursor: cell; font-variant-numeric: tabular-nums; }
 #grid .right { text-align: right; }
 #grid .heads { position: sticky; top: 0; z-index: 3; height: 42px; background: var(--page); }

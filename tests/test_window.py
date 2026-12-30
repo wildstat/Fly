@@ -298,3 +298,47 @@ def test_closing_warns_about_unsaved_changes(page, penguins):
     expect(page.locator("#message")).to_contain_text("not saved")
     press(page, "Close without saving")
     expect(page.locator("#tables button")).to_have_count(0)
+
+
+def test_bouncing_past_the_top_asks_for_nothing(page, penguins):
+    refused = []
+    page.on("response", lambda r: refused.append(r.url) if r.status >= 400 else None)
+    # Safari gives a negative position while it bounces. Chrome never does, so pretend.
+    page.locator("#grid").evaluate("""g => { Object.defineProperty(g, "scrollTop", { configurable: true, get: () => -300, set() {} });
+        g.dispatchEvent(new Event("scroll")); }""")
+    page.wait_for_timeout(300)
+    expect(cell(page, 1, 0)).to_have_text("Adelie")
+    expect(page.locator("#message")).to_be_hidden()
+    assert refused == [] and page.locator('.num[data-row="0"]').count() == 0
+
+
+def test_numbers_and_dates_are_never_cut_off(page, api):
+    api("run", {"script": """t = table("t", ["d": [date("2026-12-28")], "time": [date("2026-12-28 23:58:58")], "n": [-1234567.123456789]])
+t.add_column("later", formula: {d})"""})
+    expect(cell(page, 1, 3)).to_have_text("2026-12-28")
+    for i in range(4):
+        page.wait_for_function("e => e.scrollWidth <= e.clientWidth", arg=cell(page, 1, i).element_handle())
+    api("tables/t/set_cells", {"row": 1, "column": "d", "values": "2026-12-28 23:58:58"})
+    expect(cell(page, 1, 0)).to_have_text("2026-12-28 23:58:58")
+    page.wait_for_function("""() => { const e = document.querySelector('.cell[data-row="1"][data-col="0"]'); return e.scrollWidth <= e.clientWidth; }""")
+
+
+def test_choosing_the_decimal_mark(page, server, tmp_path):
+    (tmp_path / "prices.csv").write_text('price,n\n"1,234",5\n')
+    for i, (mark, shown) in enumerate([("Decide from the file", "1234"), ("Comma: 1,5", "1.234")]):
+        press(page, "Open", "#toolbar")
+        page.locator("#panel").get_by_label("Folder").fill(str(tmp_path))
+        press(page, "Go", "#panel")
+        press(page, mark, "#panel")
+        press(page, "prices.csv", "#panel")
+        expect(page.locator("#tables")).to_contain_text(f"prices {i + 1}" if i else "prices")
+        expect(cell(page, 1, 0)).to_have_text(shown)
+        if mark.startswith("Decide"):
+            expect(page.locator("#message")).to_contain_text("could also be 1.234")
+    logged(page, 'decimal_mark: ","')
+
+
+def test_notes_are_shown_for_files_opened_elsewhere(page, api, tmp_path):
+    (tmp_path / "prices.csv").write_text("price;n\n1,5;5\n")
+    api("open", {"path": str(tmp_path / "prices.csv")})
+    expect(page.locator("#message")).to_contain_text("decimal comma")

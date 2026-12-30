@@ -73,6 +73,14 @@ its values. It tells you about any decision you may want to check:
 - Numbers that start with 0, such as `02134`, are kept as text, because they are usually codes.
 - Whole numbers with more than 15 digits are kept as text, because they can't be stored exactly as numbers.
 - Dates such as `01/02/2026` are read as month/day/year, unless the values show that it must be day/month/year.
+- A decimal mark can be a point or a comma. `1,5` is read as one and a half, and `1,234.5` as one thousand and more. `1,234`
+  could be either, so Fly looks at the other columns. If they don't settle it, the comma is a decimal mark when semicolons
+  separate the values, and otherwise it groups thousands. Fly tells you which columns had a decimal comma, and which it
+  wasn't sure of.
+
+To choose the decimal mark yourself, press **Point: 1.5** or **Comma: 1,5** before the file in the Open panel, or use the
+`decimal_mark` setting: `open("prices.csv", decimal_mark: ",")`. Fly itself always shows, reads and saves numbers with a
+decimal point, so write `1.5` when you type or paste into a table.
 
 These words stand for missing: an empty cell, `NA`, `N/A`, `NaN`, `NULL` and `.`. Use the `missing` setting of `open` if
 your data use others, or use one of these as a real value.

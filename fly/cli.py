@@ -139,8 +139,18 @@ def run_terminal(options, read=None):
             pass
     print(f'Fly {__version__}. Write help() for help, or quit to leave.')
     _open_files(interpreter, options.files)
+    told = []
+
+    def tell():
+        for t in interpreter.workspace.tables:
+            if t not in told:
+                told.append(t)
+                for note in t.notes:
+                    print(f"Note: {note}")
+
     for table in interpreter.workspace.tables:
         print(f"{table.variable} = {table}")
+    tell()
     waiting = ""
     while True:
         try:
@@ -157,6 +167,7 @@ def run_terminal(options, read=None):
         source = waiting + line + "\n"
         try:
             interpreter.run(source, echo=lambda x: print(language.show(x)))
+            tell()
             waiting = ""
         except language.Incomplete as e:
             if waiting and not line.strip():  # an empty line gives up on an unfinished step

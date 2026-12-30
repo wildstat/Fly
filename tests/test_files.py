@@ -132,3 +132,48 @@ def test_unsaved_means_something_would_be_lost(tmp_path, penguins):
     penguins.save(tmp_path / "p.csv")
     assert penguins.unsaved  # a .csv file can't hold the exclusion
     assert not penguins.undo().unsaved
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("a;b\n1,5;2,25\n-3,0;4\n", [[1.5, -3], [2.25, 4]]),
+    ("a;b\n1,234;1,5\n", [[1.234], [1.5]]),                 # b settles a
+    ("a;b\n1.234;1,5\n", [[1234], [1.5]]),
+    ("a;b\n1.234,5;1.234.567\n", [[1234.5], [1234567]]),
+    ('a,b\n"1,5",2\n', [[1.5], [2]]),
+    ("a\tb\n0,125\t3\n", [[0.125], [3]]),                   # thousands never start with 0
+    ("x\n1,5\n2,5\n", [[1.5, 2.5]]),                        # one column
+    ("a;b\n1,234;x\n", [[1.234], ["x"]])])                  # semicolons suggest a decimal comma
+def test_decimal_commas(tmp_path, text, expected):
+    t = read(tmp_path, text)
+    assert [t.column_values(c) for c in t.column_names] == expected
+    assert any("decimal comma" in n for n in t.notes)
+
+
+def test_decimal_commas_without_a_header(tmp_path):
+    t = read(tmp_path, "1,5;2,5;3,5\n4,5;5,5;6,5\n", header=False)
+    assert [t.column_values(c) for c in t.column_names] == [[1.5, 4.5], [2.5, 5.5], [3.5, 6.5]]
+    assert read(tmp_path, "1,5\n2,5\n", header=False, decimal_mark=",").column_values("Column 1") == [1.5, 2.5]
+
+
+def test_thousands_that_could_be_decimals_are_pointed_out(tmp_path):
+    t = read(tmp_path, 'n,m\n"1,234",5\n')
+    assert t.column_values("n") == [1234]
+    assert t.notes == ['"n" was read with a decimal point, so 1,234 is 1234. It could also be 1.234. If so, '
+                       'open the file again and set the decimal mark to a comma.']
+    for settled in ('n,m\n"1,234",5.5\n', 'n,m\n"1,234,567",5\n', "n,m\n1.234,5\n", "n,m\n1,2\n3,4\n"):
+        assert read(tmp_path, settled).notes == []
+
+
+def test_choosing_the_decimal_mark(tmp_path):
+    text = 'n,m\n"1,234",5.5\n'
+    t = read(tmp_path, text, decimal_mark=",")
+    assert t.column_values("n") == [1.234] and t.column_values("m") == ["5.5"]
+    assert len(t.notes) == 1 and '"m" was kept as text' in t.notes[0]
+    assert read(tmp_path, "a;b\n1,234;2\n", decimal_mark=".").column_values("a") == [1234]
+    with pytest.raises(StatError, match="decimal mark"):
+        read(tmp_path, text, decimal_mark="comma")
+
+
+def test_text_with_commas_stays_text(tmp_path):
+    t = read(tmp_path, 'a;b\nSmith, J;1,5\nLee, K;1,2 and 3\n')
+    assert t.column_values("a") == ["Smith, J", "Lee, K"] and t.column_values("b") == ["1,5", "1,2 and 3"]

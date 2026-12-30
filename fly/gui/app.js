@@ -13,6 +13,7 @@ const token = (() => {
 
 let state = { tables: [], script: "", folder: "" }, stateText = "", catalogue = null;
 let current = null;          // variable of the table on show
+let told = new Set();        // the tables whose notes have been shown
 let view = {};               // per table: chosen columns, cell, scroll, pages, widths
 let panel = "column", panelKey = "", busy = 0;
 
@@ -77,6 +78,9 @@ async function refresh(quiet = false) {
   if (quiet && busy) return;
   state = fresh; stateText = text;
   if (!table()) current = state.tables.at(-1)?.variable ?? null;
+  const notes = state.tables.filter(t => !told.has(t.variable)).flatMap(t => t.notes);
+  told = new Set(state.tables.map(t => t.variable));
+  if (notes.length) say(notes.join("\n"), true);
   draw();
 }
 
@@ -129,11 +133,10 @@ async function newTable() {
   $("grid").focus();
 }
 
-function open(path) {
+function open(path, decimal_mark = "auto") {
   return attempt(async () => {
-    const made = await api("open", { path });
+    const made = await api("open", { path, decimal_mark });
     await refresh(); show(made.variable);
-    if (made.notes.length) say(made.notes.join("\n"), true);
   });
 }
 
@@ -188,15 +191,17 @@ const grid = $("grid");
 const heads = h("div", { className: "heads" }), cellBox = h("div", {}), body = h("div", {}, cellBox), numWidth = () => Math.max(44, String(table().rows + 1).length * 8 + 18);
 let frame = 0, editor = null, dragging = null;
 
-const widthOf = c => v().widths[c.name] ??= Math.min(260, Math.max(100, c.name.length * 7.6 + 20));
+const widthOf = (c, w = v()) => w.widths[c.name] ??= Math.min(260, Math.max(100, c.name.length * 7.6 + 20));
 const tall = () => (table().rows + 1) * ROW;
 const scaled = () => tall() > TALLEST;
+/* How far down the table is scrolled. Safari gives less than 0 for a moment when it bounces at the top. */
+const scrolled = () => Math.max(0, grid.scrollTop);
 const fits = () => Math.max(1, Math.floor((grid.clientHeight - HEAD) / ROW));
 
 /* The first row to show. Browsers can't scroll past about 30 million pixels, so very long tables use a scaled scroll bar. */
 function topRow() {
-  if (!scaled()) return Math.floor(grid.scrollTop / ROW);
-  return Math.round(grid.scrollTop / (TALLEST - grid.clientHeight + HEAD) * (table().rows + 1 - fits()));
+  if (!scaled()) return Math.floor(scrolled() / ROW);
+  return Math.round(scrolled() / (TALLEST - grid.clientHeight + HEAD) * (table().rows + 1 - fits()));
 }
 
 function rowAt(i) {
@@ -218,15 +223,18 @@ async function fetchPage(w, t, p, key) {
     const page = await api(at(t, `rows?start=${p * PAGE + 1}&count=${PAGE}`));
     if (w.version !== version) return;
     w.pages.set(p, { version, rows: page.rows, selected: new Set(page.selected), excluded: new Set(page.excluded) });
-    if (p === 0 && !w.sized) {   // widen columns to suit what is in them
-      w.sized = true;
-      t.columns.forEach((c, i) => {
-        const longest = Math.max(0, ...page.rows.map(r => format(r[i], c).length));
-        w.widths[c.name] = Math.min(260, Math.max(widthOf(c), longest * 7.4 + 20));
-      });
-    }
+    widen(w, t, page.rows);
     if (w === v()) later();
   } catch (e) { w.asked.delete(key); say(e.message); return false; }
+}
+
+/* Widen columns to show their values in full. Long text is cut off at 260 pixels, but numbers and dates never are. */
+function widen(w, t, rows) {
+  const boxes = t.columns.map((c, i) => h("div", { className: "cell measure" }, [...new Set(rows.map(r => format(r[i], c)))].join("\n")));
+  grid.append(...boxes);
+  const needs = boxes.map(b => Math.ceil(b.getBoundingClientRect().width) + 2);
+  boxes.forEach(b => b.remove());
+  t.columns.forEach((c, i) => { w.widths[c.name] = Math.max(widthOf(c, w), c.type === "text" ? Math.min(260, needs[i]) : needs[i]); });
 }
 
 function format(x, c) {
@@ -265,7 +273,7 @@ function drawGrid() {
       title: [c.name, c.description, c.formula && "Formula: " + c.formula].filter(Boolean).join("\n"), onclick: e => pickColumn(c.name, e),
     }, h("span", {}, c.name), h("small", {}, `${c.measure}${c.units ? ", " + c.units : ""}${c.formula ? ", formula" : ""}`))),
     h("div", { className: "head", style: `left:${x}px;top:0;width:110px`, role: "button", onclick: () => { panel = "add_column"; draw(); } }, "+ Add column"));
-  const shift = scaled() ? grid.scrollTop : first * ROW, cells = [];
+  const shift = scaled() ? scrolled() : first * ROW, cells = [];
   const [r1, r2] = [w.row, w.row2].sort((a, b) => a - b), [c1, c2] = [w.col, w.col2].sort((a, b) => a - b);
   for (let i = first; i <= last; i++) {
     const row = i < t.rows ? rowAt(i) : null, top = shift + (i - first) * ROW;
@@ -384,7 +392,7 @@ function startEdit(typed) {
   const old = w.row <= t.rows ? rowAt(w.row - 1)?.cells?.[w.col] ?? "" : "";
   let x = numWidth();
   for (let i = 0; i < w.col; i++) x += widthOf(t.columns[i]);
-  const top = scaled() ? grid.scrollTop + (w.row - 1 - topRow()) * ROW : (w.row - 1) * ROW;
+  const top = scaled() ? scrolled() + (w.row - 1 - topRow()) * ROW : (w.row - 1) * ROW;
   editor = h("input", { className: "edit", value: typed ?? String(old), style: `left:${x}px;top:${top}px;width:${Math.max(widthOf(c), 120)}px`,
     "aria-label": `${c.name}, row ${w.row}` });
   Object.assign(editor, { row: w.row, column: c.name, old: String(old), of: t.variable });
@@ -456,10 +464,10 @@ function readTabbed(text) {
 }
 
 function paste(text) {
-  const { r1, c1 } = range(), c = table().columns[c1], w = v();
+  const { r1, c1 } = range(), c = table().columns[c1];
   if (!text) return;
   if (!c) return say("Add a column before pasting.");
-  return command("set_cells", { row: Math.min(v().row, v().row2, table().rows + 1) || r1, column: c.name, values: readTabbed(text) }).then(() => { w.sized = false; });
+  return command("set_cells", { row: Math.min(v().row, v().row2, table().rows + 1) || r1, column: c.name, values: readTabbed(text) });
 }
 
 async function pasteButton() {
@@ -527,6 +535,8 @@ const done = made => { if (made !== undefined) { panel = "column"; draw(); } };
 const PANELS = {
   open() {
     const box = h("div", { className: "files" }, "Looking...");
+    const marks = { auto: "Decide from the file", ".": "Point: 1.5", ",": "Comma: 1,5" };
+    let mark = "auto";
     const look = folder => attempt(async () => {
       const f = await api("files" + (folder ? "?folder=" + encodeURIComponent(folder) : ""));
       const go = name => f.folder + (f.folder.endsWith(f.separator) ? "" : f.separator) + name;
@@ -534,14 +544,15 @@ const PANELS = {
       const path = text(f.folder, "Folder");
       path.addEventListener("keydown", e => { if (e.key === "Enter") look(path.value); });
       box.replaceChildren(h("div", { className: "row" }, path, h("button", { style: "width:auto", onclick: () => look(path.value) }, "Go")),
-        h("h3", {}, "Files"), ...f.files.map(x => h("button", { onclick: () => open(go(x.name)) }, x.name)),
+        h("h3", {}, "Files"), ...f.files.map(x => h("button", { onclick: () => open(go(x.name), mark) }, x.name)),
         f.files.length ? "" : h("p", {}, "No .csv, .tsv, .txt or .flytable files here."),
         h("h3", {}, "Folders"), h("button", { onclick: () => look(f.parent) }, "Up one folder"),
         ...f.folders.map(x => h("button", { onclick: () => look(go(x)) }, x + f.separator)),
         h("h3", {}, "Sample data"), h("button", { onclick: () => open(f.sample + f.separator + "penguins.csv") }, "penguins.csv (344 penguins)"));
     });
     look(state.folder);
-    return [h("h2", {}, "Open a file"), box];
+    return [h("h2", {}, "Open a file"), h("h3", {}, "Decimal mark"), options(Object.keys(marks), mark, x => { mark = x; }, { label: x => marks[x] }),
+      h("h3", {}, "Folder"), box];
   },
   save() {
     let kind = ".flytable";
