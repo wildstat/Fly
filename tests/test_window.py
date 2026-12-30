@@ -246,7 +246,7 @@ def test_fill_rename_and_add_rows(page, penguins):
 def test_save_open_and_replace(page, penguins, tmp_path):
     for i in range(2):
         press(page, "Save", "#toolbar")
-        page.locator("#panel").get_by_label("Folder").fill(str(tmp_path))
+        page.locator("#panel").get_by_label("Folder", exact=True).fill(str(tmp_path))
         page.locator("#panel .do").get_by_role("button", name="Save").click()
         if i:
             expect(page.locator("#message")).to_contain_text("already a file")
@@ -254,7 +254,7 @@ def test_save_open_and_replace(page, penguins, tmp_path):
         expect(page.locator("#message")).to_contain_text("Saved as")
     assert fly.open(tmp_path / "penguins.flytable").row_count == 344
     press(page, "Open", "#toolbar")
-    page.locator("#panel").get_by_label("Folder").fill(str(tmp_path))
+    page.locator("#panel").get_by_label("Folder", exact=True).fill(str(tmp_path))
     press(page, "Go", "#panel")
     pick(page, "penguins.flytable").dblclick()
     expect(page.locator("#tables")).to_contain_text("penguins 2")
@@ -333,7 +333,7 @@ def test_choosing_the_decimal_mark(page, server, tmp_path):
     (tmp_path / "prices.csv").write_text('price,n\n"1,234",5\n')
     for i, (mark, shown) in enumerate([("Decide from the file", "1,234"), ("Comma: 1,5", "1.234")]):
         press(page, "Open", "#toolbar")
-        page.locator("#panel").get_by_label("Folder").fill(str(tmp_path))
+        page.locator("#panel").get_by_label("Folder", exact=True).fill(str(tmp_path))
         press(page, "Go", "#panel")
         press(page, mark, "#panel")
         pick(page, "prices.csv").dblclick()
@@ -353,12 +353,12 @@ def test_notes_are_shown_for_files_opened_elsewhere(page, api, tmp_path):
 def test_open_starts_in_the_last_folder(page, server, tmp_path):
     (tmp_path / "x.csv").write_text("a\n1\n")
     press(page, "Open", "#toolbar")
-    page.locator("#panel").get_by_label("Folder").fill(str(tmp_path))
+    page.locator("#panel").get_by_label("Folder", exact=True).fill(str(tmp_path))
     press(page, "Go", "#panel")
     pick(page, "x.csv").dblclick()
     expect(cell(page, 1, 0)).to_have_text("1")
     press(page, "Open", "#toolbar")
-    expect(page.locator("#panel").get_by_label("Folder")).to_have_value(str(tmp_path.resolve()))
+    expect(page.locator("#panel").get_by_label("Folder", exact=True)).to_have_value(str(tmp_path.resolve()))
     expect(page.locator("#panel").get_by_role("treeitem", name="x.csv")).to_be_visible()
 
 
@@ -373,7 +373,7 @@ def folders(page, tmp_path):
     (top / "trial one/week 1/visits.csv").write_text("a\n7\n")
     (top / ".hidden/secret.csv").write_text("a\n3\n")
     press(page, "Open", "#toolbar")
-    page.locator("#panel").get_by_label("Folder").fill(str(top))
+    page.locator("#panel").get_by_label("Folder", exact=True).fill(str(top))
     press(page, "Go", "#panel")
     expect(pick(page, "study")).to_be_visible()
     return top.resolve()
