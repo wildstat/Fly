@@ -1,0 +1,625 @@
+# Reference
+
+Written by `tools/write_reference.py` from the program itself. Do not edit it by hand.
+
+## Table commands
+
+The same commands work in the window, in scripts, in Python and through the web API.
+
+## Rows
+
+### select_rows
+
+`table.select_rows(rows, mode: "replace")`
+
+Select rows, so that you can see them or act on them.
+
+| Setting | Meaning |
+| --- | --- |
+| `rows` | Which rows: a condition such as "age > 30", row numbers such as "1-5, 9", or "all", "none", "excluded" or "included". |
+| `mode` (optional) | "replace" starts a new selection, "add" selects these as well, "narrow" keeps only rows that are already selected and match, "remove" unselects these. |
+
+### invert_selection
+
+`table.invert_selection()`
+
+Select the rows that are not selected, and unselect the rest.
+
+### exclude_rows
+
+`table.exclude_rows(rows: "selected")`
+
+Leave rows out of calculations without deleting them.
+
+Excluded rows stay in the table. Statistics, summaries, stacking, splitting and joining ignore them.
+
+| Setting | Meaning |
+| --- | --- |
+| `rows` (optional) | Which rows, written as for select_rows. |
+
+### include_rows
+
+`table.include_rows(rows: "selected")`
+
+Bring excluded rows back into calculations.
+
+| Setting | Meaning |
+| --- | --- |
+| `rows` (optional) | Which rows, written as for select_rows. |
+
+### add_rows
+
+`table.add_rows(count: 1, position: missing)`
+
+Add empty rows.
+
+| Setting | Meaning |
+| --- | --- |
+| `count` (optional) | How many rows to add. |
+| `position` (optional) | The row number the first new row will have. Left out, rows go at the end. |
+
+### delete_rows
+
+`table.delete_rows(rows: "selected")`
+
+Delete rows from the table.
+
+| Setting | Meaning |
+| --- | --- |
+| `rows` (optional) | Which rows, written as for select_rows. |
+
+### sort_rows
+
+`table.sort_rows(by, descending: false)`
+
+Put the rows in order. Missing values go last.
+
+| Setting | Meaning |
+| --- | --- |
+| `by` | One column, or a list of columns with the most important first. |
+| `descending` (optional) | True for largest first, or a list of the columns to sort largest first. |
+
+## Cells
+
+### set_cells
+
+`table.set_cells(row, column, values)`
+
+Type or paste values into cells.
+
+Pasting past the last row or column adds rows and columns. A column that is still empty takes the type of what is put in it.
+
+| Setting | Meaning |
+| --- | --- |
+| `row` | The row number of the first cell. |
+| `column` | The column of the first cell. |
+| `values` | One value, a list of values going down, or a list of rows. None is missing. |
+
+### fill_cells
+
+`table.fill_cells(column, value, rows: "selected")`
+
+Put the same value in many rows of a column.
+
+| Setting | Meaning |
+| --- | --- |
+| `column` | The column to fill. |
+| `value` | The value. None makes the cells missing. |
+| `rows` (optional) | Which rows, written as for select_rows. |
+
+### replace_values
+
+`table.replace_values(column, changes, into: missing)`
+
+Replace values throughout a column, for example to fix spellings or join groups.
+
+| Setting | Meaning |
+| --- | --- |
+| `column` | The column to change. |
+| `changes` | Old and new values, such as {"M": "male", "F": "female"}. None stands for missing. |
+| `into` (optional) | Name of a new column for the result. Left out, the column itself is changed. |
+
+## Columns
+
+### add_column
+
+`table.add_column(name, values: missing, formula: missing, type: missing, position: missing)`
+
+Add a column, either empty, with values, or worked out by a formula.
+
+| Setting | Meaning |
+| --- | --- |
+| `name` | The name of the new column. |
+| `values` (optional) | A list with one value per row. |
+| `formula` (optional) | How to work the column out, such as "weight / height ^ 2". It stays up to date. |
+| `type` (optional) | "number", "text" or "date". Left out, it is decided from the values. |
+| `position` (optional) | Where the column goes, counting from 1. Left out, it goes last. |
+
+### delete_columns
+
+`table.delete_columns(columns)`
+
+Delete columns from the table.
+
+| Setting | Meaning |
+| --- | --- |
+| `columns` | One column, or a list of columns. |
+
+### rename_column
+
+`table.rename_column(column, name)`
+
+Change a column's name. Formulas that use it are updated.
+
+| Setting | Meaning |
+| --- | --- |
+| `column` | The column to rename. |
+| `name` | The new name. |
+
+### move_column
+
+`table.move_column(column, position)`
+
+Move a column to another place in the table.
+
+| Setting | Meaning |
+| --- | --- |
+| `column` | The column to move. |
+| `position` | Its new place, counting from 1 at the left. |
+
+### set_column
+
+`table.set_column(column, type: missing, measure: missing, units: missing, description: missing, decimals: missing, order: missing, invalid: "refuse")`
+
+Change what a column holds and how it is treated and shown. Settings left out stay as they are.
+
+| Setting | Meaning |
+| --- | --- |
+| `column` | The column to change. |
+| `type` (optional) | What is stored: "number", "text" or "date". |
+| `measure` (optional) | How analyses treat it: "continuous" for amounts, "ordinal" for ordered groups, "nominal" for groups with no order. |
+| `units` (optional) | The units, such as "mm". Use "" for none. |
+| `description` (optional) | A note about the column. Use "" for none. |
+| `decimals` (optional) | How many decimal places to show, 0 to 15, or "auto". The stored values don't change. |
+| `order` (optional) | The order of the groups, such as ["low", "medium", "high"]. Use [] for the usual order. |
+| `invalid` (optional) | What to do with values that don't fit a new type: "refuse" or "missing". |
+
+### set_formula
+
+`table.set_formula(column, formula)`
+
+Work a column out by a formula. It stays up to date when the data change.
+
+| Setting | Meaning |
+| --- | --- |
+| `column` | The column to change. Its present values are replaced. |
+| `formula` | The formula, such as "log(income)" or "[Body mass] / 1000". |
+
+### remove_formula
+
+`table.remove_formula(column)`
+
+Turn a formula column into ordinary values that you can edit.
+
+| Setting | Meaning |
+| --- | --- |
+| `column` | The column to change. Its present values stay. |
+
+## Questions
+
+### column_values
+
+`table.column_values(column, rows: "all")`
+
+The values in a column, as a list.
+
+| Setting | Meaning |
+| --- | --- |
+| `column` | The column to read. |
+| `rows` (optional) | Which rows, written as for select_rows. |
+
+### column_settings
+
+`table.column_settings(column)`
+
+Everything set for a column: its type, measure, formula, units, description, decimals and order.
+
+| Setting | Meaning |
+| --- | --- |
+| `column` | The column to look at. |
+
+### column_statistics
+
+`table.column_statistics(columns: missing)`
+
+Summary statistics, with one row for each column. Excluded rows are left out.
+
+Quartiles use linear interpolation, the default in R.
+
+| Setting | Meaning |
+| --- | --- |
+| `columns` (optional) | The columns to describe. Left out, all of them. |
+
+### value_counts
+
+`table.value_counts(column)`
+
+The distinct values in a column, with how often each appears. Excluded rows are left out.
+
+| Setting | Meaning |
+| --- | --- |
+| `column` | The column to look at. |
+
+## New tables
+
+### subset
+
+`table.subset(rows: "selected", columns: missing, name: missing)`
+
+Copy some rows and columns to a new table. Formula columns become ordinary values.
+
+| Setting | Meaning |
+| --- | --- |
+| `rows` (optional) | Which rows, written as for select_rows. |
+| `columns` (optional) | Which columns. Left out, all of them. |
+| `name` (optional) | The name of the new table. |
+
+### summarize
+
+`table.summarize(columns: missing, by: missing, statistics: ["count", "mean", "sd"], name: missing)`
+
+Make a table of statistics, with one row for each group. Excluded rows are left out.
+
+The column called rows is the size of each group. Rows with a missing group make a group of their own.
+
+| Setting | Meaning |
+| --- | --- |
+| `columns` (optional) | The columns to summarize. Left out, only the group sizes are given. |
+| `by` (optional) | The column or columns that define the groups. Left out, all rows are one group. |
+| `statistics` (optional) | Any of "count", "mean", "sd", "min", "q1", "median", "q3", "max" and "sum". |
+| `name` (optional) | The name of the new table. |
+
+### stack
+
+`table.stack(columns, label: "label", value: "value", name: missing)`
+
+Turn several columns into one long column, with another column saying which each value came from.
+
+Excluded rows are left out. The other columns are repeated.
+
+| Setting | Meaning |
+| --- | --- |
+| `columns` | The columns to stack. They must be the same type. |
+| `label` (optional) | The name of the new column that says where each value came from. |
+| `value` (optional) | The name of the new column of values. |
+| `name` (optional) | The name of the new table. |
+
+### split
+
+`table.split(labels, values, by: missing, name: missing)`
+
+Turn one long column into several, with one new column for each label. The opposite of stack.
+
+Excluded rows are left out.
+
+| Setting | Meaning |
+| --- | --- |
+| `labels` | The column whose values become the new column names. |
+| `values` | The column whose values fill the new columns. |
+| `by` (optional) | The columns that say which values belong in the same row. Left out, all the other columns. |
+| `name` (optional) | The name of the new table. |
+
+### join
+
+`table.join(other, by, keep: "matching", name: missing)`
+
+Put the columns of two tables side by side, matching rows by shared columns.
+
+A row that matches several rows appears once for each. Missing values never match. Excluded rows are left out.
+
+| Setting | Meaning |
+| --- | --- |
+| `other` | The other table. |
+| `by` | The column or columns to match, which must be in both tables. |
+| `keep` (optional) | "matching" keeps only rows with a match, "first_table" also keeps every row of this table, "both_tables" keeps every row of both. |
+| `name` (optional) | The name of the new table. |
+
+### append
+
+`table.append(other, name: missing)`
+
+Put the rows of another table under the rows of this one, matching columns by name.
+
+Columns that are only in one table are missing for the rows of the other.
+
+| Setting | Meaning |
+| --- | --- |
+| `other` | The other table. |
+| `name` (optional) | The name of the new table. |
+
+## Table
+
+### rename_table
+
+`table.rename_table(name)`
+
+Change the name of the table.
+
+| Setting | Meaning |
+| --- | --- |
+| `name` | The new name. |
+
+### save
+
+`table.save(path)`
+
+Save the table to a file, replacing any file already there.
+
+A .flytable file keeps everything: types, formulas, units and which rows are excluded. A .csv or .tsv file keeps only the names and values, for use in other programs.
+
+| Setting | Meaning |
+| --- | --- |
+| `path` | Where to save. The ending decides the format: .flytable, .csv or .tsv. |
+
+### close
+
+`table.close()`
+
+Remove the table from the workspace. This does not delete any file.
+
+### undo
+
+`table.undo()`
+
+Take back the last change to this table.
+
+### redo
+
+`table.redo()`
+
+Repeat the last change that was undone.
+
+## Facts about a table
+
+These are written without brackets, such as `penguins.row_count`.
+
+- `name`
+- `column_names`
+- `row_count`
+- `selected_rows`
+- `excluded_rows`
+
+## Functions for scripts
+
+### print
+
+`print(value, value, ...)`
+
+Show values on one line.
+
+### open
+
+`open(path, name: missing, header: true, missing: ["", "NA", "N/A", "NaN", "nan", "NULL", "null", "."], decimal_mark: "auto")`
+
+Open a file as a table.
+
+| Setting | Meaning |
+| --- | --- |
+| `path` | The file: .flytable, .csv, .tsv or .txt. |
+| `name` (optional) | What to call the table. Left out, it is named after the file. |
+| `header` (optional) | Whether the first line of a text file holds the column names. |
+| `missing` (optional) | The words that stand for a missing value in a text file. |
+| `decimal_mark` (optional) | How decimals are written in a text file: "." for 1.5, "," for 1,5, or "auto" to decide from the values. |
+
+### table
+
+`table(name, columns: missing)`
+
+Make a new table.
+
+| Setting | Meaning |
+| --- | --- |
+| `name` | What to call the table. |
+| `columns` (optional) | The columns, such as ["age": [34, 51], "sex": ["F", "M"]]. Left out, the table is empty. |
+
+### list_tables
+
+`list_tables()`
+
+A list of the open tables.
+
+### size
+
+`size(value)`
+
+How many items are in a list or map, or how many rows are in a table.
+
+| Setting | Meaning |
+| --- | --- |
+| `value` | The list, map or table. |
+
+### join_lists
+
+`join_lists(first, second)`
+
+Join two lists, or a list and one more item, into one list.
+
+| Setting | Meaning |
+| --- | --- |
+| `first` | A list or a single item. |
+| `second` | A list or a single item, to go after the first. |
+
+### map_names
+
+`map_names(map)`
+
+The names in a map, as a list.
+
+| Setting | Meaning |
+| --- | --- |
+| `map` | The map. |
+
+### list_files
+
+`list_files(pattern)`
+
+The files that match a pattern, as a list in alphabetical order.
+
+| Setting | Meaning |
+| --- | --- |
+| `pattern` | A file name in which * stands for anything, such as "data/*.csv". |
+
+### file_exists
+
+`file_exists(path)`
+
+1 if there is a file with this name, otherwise 0.
+
+| Setting | Meaning |
+| --- | --- |
+| `path` | The file. |
+
+### run_script
+
+`run_script(path)`
+
+Run another script, as if its lines were here.
+
+| Setting | Meaning |
+| --- | --- |
+| `path` | The script file. |
+
+### save_script
+
+`save_script(path)`
+
+Save the script that repeats everything done to the open tables so far.
+
+| Setting | Meaning |
+| --- | --- |
+| `path` | Where to save it. The name should end in .fly. |
+
+### stop
+
+`stop(message)`
+
+Stop the script with an error message.
+
+| Setting | Meaning |
+| --- | --- |
+| `message` | What to say. |
+
+### help
+
+`help(about: missing)`
+
+Explain a command or function, or list them all.
+
+| Setting | Meaning |
+| --- | --- |
+| `about` (optional) | The name of a command or function, in quotes. |
+
+## Functions for formulas and scripts
+
+### Number
+
+| Function | Result |
+| --- | --- |
+| `abs(x)` | Size without the sign |
+| `sqrt(x)` | Square root |
+| `exp(x)` | e to the power x |
+| `log(x)` | Natural logarithm (base e) |
+| `log10(x)` | Logarithm, base 10 |
+| `log2(x)` | Logarithm, base 2 |
+| `floor(x)` | Round down to a whole number |
+| `ceiling(x)` | Round up to a whole number |
+| `sin(x)` | Sine of an angle in radians |
+| `cos(x)` | Cosine of an angle in radians |
+| `tan(x)` | Tangent of an angle in radians |
+| `round(x, digits)` | Round to this many decimal places. Halves round away from zero |
+| `bin(x, width)` | Lower edge of the bin of this width that x falls in |
+
+### Whole column
+
+| Function | Result |
+| --- | --- |
+| `count(x, group)` | Number of values that are not missing in the whole column, or within each group if a group is given |
+| `mean(x, group)` | Average in the whole column, or within each group if a group is given |
+| `sd(x, group)` | Standard deviation (divides by n - 1) in the whole column, or within each group if a group is given |
+| `min(x, group)` | Smallest value in the whole column, or within each group if a group is given |
+| `q1(x, group)` | First quartile in the whole column, or within each group if a group is given |
+| `median(x, group)` | Middle value in the whole column, or within each group if a group is given |
+| `q3(x, group)` | Third quartile in the whole column, or within each group if a group is given |
+| `max(x, group)` | Largest value in the whole column, or within each group if a group is given |
+| `sum(x, group)` | Total in the whole column, or within each group if a group is given |
+
+### Across columns
+
+| Function | Result |
+| --- | --- |
+| `row_mean(x, y, ...)` | Average of several columns in the same row, ignoring missing |
+| `row_sum(x, y, ...)` | Total of several columns in the same row, ignoring missing |
+| `row_min(x, y, ...)` | Smallest of several columns in the same row |
+| `row_max(x, y, ...)` | Largest of several columns in the same row |
+
+### Choose
+
+| Function | Result |
+| --- | --- |
+| `if(condition, then, otherwise)` | Pick a value by a condition. Add more condition, value pairs before the last value |
+| `is_missing(x)` | 1 if the value is missing, otherwise 0 |
+| `if_missing(x, instead)` | The value, or another value where it is missing |
+
+### Order
+
+| Function | Result |
+| --- | --- |
+| `row()` | The row number, starting at 1 |
+| `lag(x, rows)` | The value this many rows above (1 if not given; negative looks below) |
+| `rank(x)` | Position from smallest (1) to largest. Ties share their average position |
+
+### Text
+
+| Function | Result |
+| --- | --- |
+| `upper(text)` | Capital letters |
+| `lower(text)` | Small letters |
+| `trim(text)` | Remove spaces at both ends |
+| `length(text)` | Number of characters |
+| `contains(text, part)` | 1 if the part appears in the text |
+| `starts_with(text, part)` | 1 if the text starts with the part |
+| `ends_with(text, part)` | 1 if the text ends with the part |
+| `replace(text, old, new)` | Replace every old with new |
+| `substring(text, start, length)` | Part of the text. The first character is 1 |
+| `join_text(first, second, ...)` | Join values into one text. Missing if any part is missing |
+
+### Convert
+
+| Function | Result |
+| --- | --- |
+| `number(x)` | Read text as a number. Missing where it can't be read |
+| `text(x)` | Write a value as text |
+| `date(x)` | Read text such as 2026-01-31 as a date |
+
+### Date
+
+| Function | Result |
+| --- | --- |
+| `year(date)` | The year |
+| `month(date)` | The month, 1 to 12 |
+| `day(date)` | The day of the month |
+| `weekday(date)` | The day of the week, Monday 1 to Sunday 7 |
+
+## Statistics
+
+| Name | Meaning |
+| --- | --- |
+| `count` | Number of values that are not missing |
+| `mean` | Average |
+| `sd` | Standard deviation (divides by n - 1) |
+| `min` | Smallest value |
+| `q1` | First quartile |
+| `median` | Middle value |
+| `q3` | Third quartile |
+| `max` | Largest value |
+| `sum` | Total |

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fly</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header id="toolbar" role="toolbar" aria-label="Commands"></header>
+<nav id="tables" aria-label="Open tables"></nav>
+<form id="chooser" aria-label="Select rows">
+  <label for="condition">Select rows where</label>
+  <input id="condition" autocomplete="off" spellcheck="false" placeholder='body_mass_g > 4000 and sex = "male"'>
+  <button type="submit" data-mode="replace">Select</button>
+  <button type="button" data-mode="add">Add to selection</button>
+  <button type="button" data-mode="narrow">Narrow selection</button>
+  <button type="button" data-mode="remove">Remove from selection</button>
+  <span class="gap"></span>
+  <button type="button" data-rows="all">Select all</button>
+  <button type="button" data-rows="none">Select none</button>
+  <button type="button" id="invert">Invert</button>
+  <span id="counts" role="status"></span>
+</form>
+<div id="message" role="alert" hidden></div>
+<main>
+  <section id="grid" tabindex="0" role="grid" aria-label="Data"></section>
+  <aside id="panel" aria-label="Settings"></aside>
+</main>
+<footer>
+  <section aria-label="Script">
+    <h2>Script of what you have done <button type="button" id="copy-script">Copy script</button>
+      <button type="button" id="save-script">Save script</button></h2>
+    <pre id="script" tabindex="0"></pre>
+  </section>
+  <section aria-label="Commands">
+    <h2><label for="commands">Type commands</label> <button type="button" id="run">Run</button>
+      <button type="button" id="stop">Stop</button> <button type="button" id="help">Show help</button></h2>
+    <textarea id="commands" spellcheck="false" placeholder='print(penguins.row_count)'></textarea>
+    <pre id="output" tabindex="0" aria-label="Output"></pre>
+  </section>
+</footer>
+<script src="/app.js"></script>
+</body>
+</html>

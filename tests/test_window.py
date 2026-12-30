@@ -1,0 +1,515 @@
+"""Drives the real window in a real browser."""
+
+import os
+import re
+import shutil
+import sys
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+
+import fly
+from fly.commands import COMMANDS
+
+playwright = pytest.importorskip("playwright.sync_api")
+expect = playwright.expect
+COMMAND = "Meta" if sys.platform == "darwin" else "Control"
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with playwright.sync_playwright() as p:
+        path = os.environ.get("FLY_TEST_BROWSER") or shutil.which("google-chrome")
+        try:
+            b = p.chromium.launch(executable_path=path)
+        except playwright.Error as e:
+            if os.environ.get("CI"):
+                raise
+            pytest.skip(f"No browser: {e}")
+        yield b
+        b.close()
+
+
+@pytest.fixture
+def page(browser, server):
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, permissions=["clipboard-read", "clipboard-write"])
+    page = context.new_page()
+    page.set_default_timeout(5000)
+    problems = []
+    page.on("pageerror", lambda e: problems.append(str(e)))
+    page.goto(f"http://127.0.0.1:{server.server_address[1]}/#test-token")
+    expect(page.locator("#toolbar button").first).to_be_visible()
+    yield page
+    context.close()
+    assert problems == []
+
+
+@pytest.fixture
+def penguins(page, server):
+    page.get_by_text("Open the sample data").click()
+    expect(cell(page, 1, 0)).to_have_text("Adelie")
+    return server.session.workspace.tables[0]
+
+
+def pick(page, name):
+    """The line for a folder or file in the tree of the Open panel."""
+    return page.locator(".tree").get_by_role("treeitem", name=name, exact=True).locator("> .item")
+
+
+def cell(page, row, col):
+    return page.locator(f'.cell[data-row="{row}"][data-col="{col}"]')
+
+
+def press(page, name, inside="body"):
+    page.locator(inside).get_by_role("button", name=name, exact=True).click()
+
+
+def head(page, name):
+    return page.locator(".head", has=page.get_by_text(name, exact=True))
+
+
+def logged(page, line):
+    expect(page.locator("#script")).to_contain_text(line)
+
+
+def test_every_command_can_be_reached():
+    source = open(os.path.join(os.path.dirname(fly.__file__), "gui", "app.js")).read()
+    # The table itself shows column_values, and the panel shows column_settings.
+    missing = [c for c in COMMANDS if not re.search(rf'["\']{c}["\']', source)]
+    assert missing == ["column_values", "column_settings"]
+
+
+def test_no_menus_or_dropdowns(page, penguins):
+    for name in ("Open", "Save", "Rename", "Add rows", "Sort", "Add column", "Subset", "Summarize", "Stack", "Split"):
+        press(page, name, "#toolbar")
+        expect(page.locator("#panel h2").first).to_be_visible()
+        assert page.locator("select, menu, details, [role=menu], [aria-haspopup]").count() == 0
+    for button in page.locator("#toolbar button").all():
+        assert button.is_visible()
+
+
+def test_select_and_exclude(page, penguins):
+    page.fill("#condition", "body_mass_g > 6000")
+    page.keyboard.press("Enter")
+    expect(page.locator("#counts")).to_have_text("344 rows, 2 selected, 0 excluded")
+    press(page, "Exclude", "#toolbar")
+    expect(page.locator("#counts")).to_have_text("344 rows, 2 selected, 2 excluded")
+    press(page, "Undo", "#toolbar")
+    press(page, "Select none")
+    page.locator('.num[data-row="3"]').click()
+    expect(cell(page, 3, 0)).to_have_class(re.compile("picked"))
+    page.locator('.num[data-row="6"]').click(modifiers=["Shift"])
+    expect(page.locator("#counts")).to_contain_text("4 selected")
+    page.locator('.num[data-row="4"]').click(modifiers=[COMMAND])
+    expect(page.locator("#counts")).to_contain_text("3 selected")
+    press(page, "Invert")
+    expect(page.locator("#counts")).to_contain_text("341 selected")
+    page.fill("#condition", "body_mas > 1")
+    press(page, "Select")
+    expect(page.locator("#message")).to_contain_text('Did you mean "body_mass_g"')
+
+
+def test_drag_over_row_numbers(page, penguins):
+    page.locator('.num[data-row="2"]').hover()
+    page.mouse.down()
+    page.locator('.num[data-row="8"]').hover()
+    page.mouse.up()
+    expect(page.locator("#counts")).to_contain_text("7 selected")
+    assert penguins.selected_rows == list(range(2, 9))
+
+
+def test_typing_in_cells(page, penguins):
+    cell(page, 1, 2).click()
+    page.keyboard.type("40.5")
+    page.keyboard.press("Enter")
+    expect(cell(page, 1, 2)).to_have_text("40.5")
+    expect(cell(page, 2, 2)).to_have_class(re.compile("here"))
+    page.keyboard.type("abc")
+    page.keyboard.press("Enter")
+    expect(page.locator("#message")).to_contain_text("is not a number")
+    page.keyboard.press("Escape")
+    expect(cell(page, 2, 2)).to_have_text("39.5")
+    page.keyboard.press("Delete")
+    expect(cell(page, 2, 2)).to_have_text("")
+    page.keyboard.press(f"{COMMAND}+z")
+    expect(cell(page, 2, 2)).to_have_text("39.5")
+    cell(page, 1, 0).dblclick()
+    page.locator(".edit").fill("Other")
+    cell(page, 5, 1).click()
+    expect(cell(page, 1, 0)).to_have_text("Other")
+    assert penguins.column_values("bill_length_mm")[0] == 40.5
+
+
+def test_copy_and_paste_make_a_table(page, server):
+    press(page, "New table", "#toolbar")
+    cell(page, 1, 0).click()
+    page.evaluate("navigator.clipboard.writeText('Ana\\t34\\t2026-01-31\\nBen\\t\\t2026-02-01\\n')")
+    page.keyboard.press(f"{COMMAND}+v")
+    expect(cell(page, 2, 0)).to_have_text("Ben")
+    t = server.session.workspace.tables[0]
+    assert [t.column_settings(c)["type"] for c in t.column_names] == ["text", "number", "date"]
+    cell(page, 1, 0).click()
+    cell(page, 2, 1).click(modifiers=["Shift"])
+    page.keyboard.press(f"{COMMAND}+c")
+    page.wait_for_function("navigator.clipboard.readText().then(t => t === 'Ana\\t34\\nBen\\t')")
+    cell(page, 3, 0).click()
+    press(page, "Paste", "#toolbar")
+    expect(cell(page, 4, 0)).to_have_text("Ben")
+    assert t.row_count == 4
+
+
+def test_column_settings(page, penguins):
+    head(page, "year").click()
+    press(page, "ordinal", "#panel")
+    logged(page, 'penguins.set_column("year", measure: "ordinal")')
+    press(page, "2008", "#panel")
+    logged(page, "penguins.select_rows({year = 2008})")
+    page.locator("#panel").get_by_label("Units").fill("CE")
+    press(page, "Set units", "#panel")
+    expect(head(page, "year")).to_contain_text("ordinal, CE")
+    page.locator("#panel").get_by_label("Column name").fill("Study year")
+    press(page, "Rename", "#panel")
+    expect(page.locator("#panel h2")).to_have_text("Study year")
+    page.locator("#panel").get_by_label("Move 2009 earlier").click()
+    logged(page, "order: [2007, 2009, 2008]")
+    head(page, "sex").click()
+    page.locator("#panel").get_by_label("New value for female").fill("F")
+    press(page, "Replace values", "#panel")
+    expect(cell(page, 2, 6)).to_have_text("F")
+    press(page, "number", "#panel")
+    press(page, "Make those values missing")
+    logged(page, 'invalid: "missing"')
+    press(page, "Move left", "#toolbar")
+    logged(page, "move_column(")
+    press(page, "Delete column", "#toolbar")
+    expect(head(page, "sex")).to_have_count(0)
+
+
+def test_formula_column(page, penguins):
+    press(page, "Add column", "#toolbar")
+    page.locator("#panel").get_by_label("Column name").fill("kg")
+    press(page, "formula", "#panel")
+    press(page, "round()", "#panel")
+    press(page, "body_mass_g", "#panel")
+    page.keyboard.type(" / 1000, 1")
+    page.locator("#panel .do").get_by_role("button", name="Add column").click()
+    expect(cell(page, 1, 8)).to_have_text("3.8")
+    logged(page, 'penguins.add_column("kg", formula: {round(body_mass_g / 1000, 1)})')
+    cell(page, 1, 8).click()
+    page.keyboard.type("5")
+    expect(page.locator("#message")).to_contain_text("worked out by a formula")
+    press(page, "Remove formula", "#panel")
+    logged(page, "remove_formula")
+
+
+def test_new_tables(page, penguins, server):
+    head(page, "body_mass_g").click()
+    press(page, "Summarize", "#toolbar")
+    page.locator("#panel .chips").nth(1).get_by_role("button", name="species").click()
+    press(page, "Make table", "#panel")
+    expect(page.locator("#tables [aria-pressed=true]")).to_contain_text("penguins summary")
+    expect(cell(page, 3, 0)).to_have_text("Gentoo")
+    press(page, "Join", "#toolbar")
+    page.locator("#panel .chips").nth(1).get_by_role("button", name="species").click()
+    press(page, "Make table", "#panel")
+    expect(page.locator("#counts")).to_contain_text("344 rows")
+    press(page, "Append", "#toolbar")
+    press(page, "Make table", "#panel")
+    expect(page.locator("#counts")).to_contain_text("688 rows")
+    head(page, "species").click()
+    press(page, "Sort", "#toolbar")
+    press(page, "Largest first", "#panel")
+    page.locator("#panel .do").get_by_role("button", name="Sort").click()
+    expect(cell(page, 1, 0)).to_have_text("Gentoo")
+    press(page, "Close penguins")
+    expect(page.locator("#tables").get_by_role("button", name="Close penguins", exact=True)).to_have_count(0)
+    assert len(server.session.workspace.tables) == 3
+
+
+def test_fill_rename_and_add_rows(page, penguins):
+    page.locator('.num[data-row="1"]').click()
+    head(page, "island").click()
+    press(page, "Fill", "#toolbar")
+    page.locator("#panel").get_by_label("Value").fill("Nowhere")
+    page.locator("#panel .do").get_by_role("button", name="Fill").click()
+    expect(cell(page, 1, 1)).to_have_text("Nowhere")
+    press(page, "Rename", "#toolbar")
+    page.locator("#panel").get_by_label("Table name").fill("Birds")
+    page.locator("#panel .do").get_by_role("button", name="Rename").click()
+    expect(page.locator("#tables")).to_contain_text("Birds")
+    press(page, "Add rows", "#toolbar")
+    page.locator("#panel").get_by_label("How many").fill("6")
+    page.locator("#panel .do").get_by_role("button", name="Add rows").click()
+    expect(page.locator("#counts")).to_contain_text("350 rows")
+
+
+def test_save_open_and_replace(page, penguins, tmp_path):
+    for i in range(2):
+        press(page, "Save", "#toolbar")
+        page.locator("#panel").get_by_label("Folder", exact=True).fill(str(tmp_path))
+        page.locator("#panel .do").get_by_role("button", name="Save").click()
+        if i:
+            expect(page.locator("#message")).to_contain_text("already a file")
+            press(page, "Replace it")
+        expect(page.locator("#message")).to_contain_text("Saved as")
+    assert fly.open(tmp_path / "penguins.flytable").row_count == 344
+    press(page, "Open", "#toolbar")
+    page.locator("#panel").get_by_label("Folder", exact=True).fill(str(tmp_path))
+    press(page, "Go", "#panel")
+    pick(page, "penguins.flytable").dblclick()
+    expect(page.locator("#tables")).to_contain_text("penguins 2")
+
+
+def test_commands_and_window_share_the_tables(page, penguins):
+    page.fill("#commands", "small = penguins.subset({body_mass_g < 3000})\nprint(small.row_count)")
+    press(page, "Run")
+    expect(page.locator("#output")).to_have_text("9")
+    expect(page.locator("#tables")).to_contain_text("penguins subset")
+    page.fill("#commands", "x = 1\nnope")
+    press(page, "Run")
+    expect(page.locator("#output")).to_contain_text("Line 2: Nothing is called")
+    page.fill("#commands", "while true\nend")
+    press(page, "Run")
+    press(page, "Stop")
+    expect(page.locator("#output")).to_contain_text("Stopped.")
+
+
+def test_changes_from_other_programs_appear(page, penguins, api):
+    api("tables/penguins/set_cells", {"row": 1, "column": "species", "values": "From outside"})
+    expect(cell(page, 1, 0)).to_have_text("From outside")
+
+
+def test_data_is_never_run_as_code(page, api):
+    nasty = '<img src=x onerror="window.hacked=1">'
+    api("tables", {"name": nasty, "columns": {nasty: [nasty]}})
+    expect(cell(page, 1, 0)).to_have_text(nasty)
+    head(page, nasty).click()
+    expect(page.locator("#panel h2")).to_have_text(nasty)
+    assert page.evaluate("window.hacked") is None
+
+
+def test_long_tables_scroll_to_the_end(page, api):
+    api("run", {"script": 'big = table("big", ["n": 1 to 1000000])'})
+    expect(cell(page, 1, 0)).to_have_text("1")
+    page.locator("#grid").evaluate("g => g.scrollTop = g.scrollHeight")
+    expect(cell(page, 1_000_000, 0)).to_have_text("1000000")
+    page.locator("#grid").evaluate("g => g.scrollTop = 0")
+    expect(cell(page, 1, 0)).to_have_text("1")
+
+
+def test_closing_warns_about_unsaved_changes(page, penguins):
+    press(page, "Select all")
+    press(page, "Exclude", "#toolbar")
+    press(page, "Close penguins")
+    expect(page.locator("#message")).to_contain_text("not saved")
+    press(page, "Close without saving")
+    expect(page.locator("#tables button")).to_have_count(0)
+
+
+def test_bouncing_past_the_top_asks_for_nothing(page, penguins):
+    refused = []
+    page.on("response", lambda r: refused.append(r.url) if r.status >= 400 else None)
+    # Safari gives a negative position while it bounces. Chrome never does, so pretend.
+    page.locator("#grid").evaluate("""g => { Object.defineProperty(g, "scrollTop", { configurable: true, get: () => -300, set() {} });
+        g.dispatchEvent(new Event("scroll")); }""")
+    page.wait_for_timeout(300)
+    expect(cell(page, 1, 0)).to_have_text("Adelie")
+    expect(page.locator("#message")).to_be_hidden()
+    assert refused == [] and page.locator('.num[data-row="0"]').count() == 0
+
+
+def test_numbers_and_dates_are_never_cut_off(page, api):
+    api("run", {"script": """t = table("t", ["d": [date("2026-12-28")], "time": [date("2026-12-28 23:58:58")], "n": [-1234567.123456789]])
+t.add_column("later", formula: {d})"""})
+    expect(cell(page, 1, 3)).to_have_text("2026-12-28")
+    for i in range(4):
+        page.wait_for_function("e => e.scrollWidth <= e.clientWidth", arg=cell(page, 1, i).element_handle())
+    api("tables/t/set_cells", {"row": 1, "column": "d", "values": "2026-12-28 23:58:58"})
+    expect(cell(page, 1, 0)).to_have_text("2026-12-28 23:58:58")
+    page.wait_for_function("""() => { const e = document.querySelector('.cell[data-row="1"][data-col="0"]'); return e.scrollWidth <= e.clientWidth; }""")
+
+
+def test_choosing_the_decimal_mark(page, server, tmp_path):
+    (tmp_path / "prices.csv").write_text('price,n\n"1,234",5\n')
+    for i, (mark, shown) in enumerate([("Decide from the file", "1,234"), ("Comma: 1,5", "1.234")]):
+        press(page, "Open", "#toolbar")
+        page.locator("#panel").get_by_label("Folder", exact=True).fill(str(tmp_path))
+        press(page, "Go", "#panel")
+        press(page, mark, "#panel")
+        pick(page, "prices.csv").dblclick()
+        expect(page.locator("#tables")).to_contain_text(f"prices {i + 1}" if i else "prices")
+        expect(cell(page, 1, 0)).to_have_text(shown)
+        if mark.startswith("Decide"):
+            expect(page.locator("#message")).to_contain_text("kept as text, because 1,234 could be 1234 or 1.234")
+    logged(page, 'decimal_mark: ","')
+
+
+def test_notes_are_shown_for_files_opened_elsewhere(page, api, tmp_path):
+    (tmp_path / "prices.csv").write_text("price;n\n1,5;5\n")
+    api("open", {"path": str(tmp_path / "prices.csv")})
+    expect(page.locator("#message")).to_contain_text("decimal comma")
+
+
+def test_open_starts_in_the_last_folder(page, server, tmp_path):
+    (tmp_path / "x.csv").write_text("a\n1\n")
+    press(page, "Open", "#toolbar")
+    page.locator("#panel").get_by_label("Folder", exact=True).fill(str(tmp_path))
+    press(page, "Go", "#panel")
+    pick(page, "x.csv").dblclick()
+    expect(cell(page, 1, 0)).to_have_text("1")
+    press(page, "Open", "#toolbar")
+    expect(page.locator("#panel").get_by_label("Folder", exact=True)).to_have_value(str(tmp_path.resolve()))
+    expect(page.locator("#panel").get_by_role("treeitem", name="x.csv")).to_be_visible()
+
+
+@pytest.fixture
+def folders(page, tmp_path):
+    """The Open panel, showing a folder with folders in it."""
+    top = tmp_path / "study"
+    for name in ("trial one/week 1", "trial two", ".hidden"):
+        (top / name).mkdir(parents=True)
+    (top / "all.csv").write_text("a\n1\n")
+    (top / "notes.pdf").write_text("")
+    (top / "trial one/week 1/visits.csv").write_text("a\n7\n")
+    (top / ".hidden/secret.csv").write_text("a\n3\n")
+    press(page, "Open", "#toolbar")
+    page.locator("#panel").get_by_label("Folder", exact=True).fill(str(top))
+    press(page, "Go", "#panel")
+    expect(pick(page, "study")).to_be_visible()
+    return top.resolve()
+
+
+def test_going_through_the_folder_tree(page, folders):
+    where, button = page.locator("#panel").get_by_label("Folder", exact=True), page.locator("#panel .do .main")
+    expect(where).to_have_value(str(folders))
+    expect(pick(page, "all.csv")).to_be_visible()
+    expect(page.locator(".tree")).not_to_contain_text("notes.pdf")
+    expect(page.locator(".tree")).not_to_contain_text(".hidden")
+    expect(button).to_be_disabled()
+    pick(page, "trial one").click()
+    expect(where).to_have_value(str(folders / "trial one"))
+    pick(page, "week 1").click()
+    pick(page, "visits.csv").click()
+    expect(where).to_have_value(str(folders / "trial one" / "week 1"))
+    expect(button).to_have_text("Open visits.csv")
+    pick(page, "trial two").click()
+    expect(page.locator(".tree")).to_contain_text("No folders, and no files that Fly can open.")
+    expect(button).to_be_disabled()
+    pick(page, "trial one").locator(".arrow").click()
+    expect(pick(page, "week 1")).to_be_hidden()
+    (folders / "trial one" / "new.csv").write_text("a\n9\n")
+    pick(page, "trial one").locator(".arrow").click()
+    pick(page, "new.csv").click()
+    button.click()
+    expect(cell(page, 1, 0)).to_have_text("9")
+
+
+def test_the_folder_tree_on_the_keyboard(page, folders):
+    pick(page, "study").click()
+    page.keyboard.press("ArrowRight")
+    expect(page.locator(".tree :focus")).to_have_attribute("aria-label", "trial one")
+    page.keyboard.press("ArrowRight")
+    expect(pick(page, "week 1")).to_be_visible()
+    page.keyboard.press("ArrowLeft")
+    expect(pick(page, "week 1")).to_be_hidden()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    expect(page.locator("#panel .do .main")).to_have_text("Open all.csv")
+    page.keyboard.press("ArrowLeft")
+    expect(page.locator(".tree :focus")).to_have_attribute("aria-label", "study")
+    pick(page, "all.csv").click()
+    page.keyboard.press("Enter")
+    expect(cell(page, 1, 0)).to_have_text("1")
+
+
+def test_the_folder_tree_shows_a_hidden_folder_asked_for(page, folders):
+    page.locator("#panel").get_by_label("Folder", exact=True).fill(str(folders / ".hidden"))
+    page.keyboard.press("Enter")
+    expect(pick(page, "secret.csv")).to_be_visible()
+    expect(pick(page, "trial one")).to_be_visible()
+
+
+def test_a_folder_that_cannot_be_looked_in(page, folders):
+    shutil.rmtree(folders / "trial two")
+    pick(page, "trial two").click()
+    expect(page.locator("#message")).to_contain_text("Can't look in")
+    expect(pick(page, "all.csv")).to_be_visible()
+
+
+def test_the_folder_tree_when_the_way_there_is_private(page, tmp_path):
+    (tmp_path / "x.csv").write_text("a\n1\n")
+    parent = str(tmp_path.resolve().parent)
+
+    def refuse(route):
+        asked = parse_qs(urlparse(route.request.url).query).get("folder", [""])[0]
+        route.fulfill(status=400, json={"error": "Can't look in it."}) if asked == parent else route.continue_()
+    page.route("**/api/files*", refuse)
+    press(page, "Open", "#toolbar")
+    page.locator("#panel").get_by_label("Folder", exact=True).fill(str(tmp_path))
+    press(page, "Go", "#panel")
+    expect(pick(page, "x.csv")).to_be_visible()
+    expect(page.locator("#message")).to_be_hidden()
+
+
+def test_a_folder_written_before_the_tree_has_loaded_is_kept(page, tmp_path):
+    (tmp_path / "x.csv").write_text("a\n1\n")
+    waiting = []
+    page.route("**/api/files", waiting.append)
+    press(page, "Open", "#toolbar")
+    where = page.locator("#panel").get_by_label("Folder", exact=True)
+    where.fill(str(tmp_path))
+    page.wait_for_timeout(100)
+    waiting[0].continue_()
+    expect(page.locator(".tree [aria-selected=true]")).to_be_visible()
+    expect(where).to_have_value(str(tmp_path))
+    press(page, "Go", "#panel")
+    expect(pick(page, "x.csv")).to_be_visible()
+    expect(where).to_have_value(str(tmp_path.resolve()))
+
+
+def test_saving_with_the_folder_tree(page, folders, penguins):
+    def save():
+        page.locator("#panel .do").get_by_role("button", name="Save").click()
+    name, where = page.locator("#panel").get_by_label("File name"), page.locator("#panel").get_by_label("Folder", exact=True)
+    press(page, "Save", "#toolbar")
+    where.fill(str(folders))
+    press(page, "Go", "#panel")
+    pick(page, "trial two").click()
+    expect(where).to_have_value(str(folders / "trial two"))
+    expect(name).to_have_value("penguins")
+    save()
+    expect(page.locator("#message")).to_contain_text("Saved as")
+    assert fly.open(folders / "trial two" / "penguins.flytable").row_count == 344
+    press(page, "Save", "#toolbar")
+    expect(pick(page, "penguins.flytable")).to_be_visible()  # starts where it last saved
+    pick(page, "all.csv").click()
+    expect(name).to_have_value("all")
+    expect(page.locator("#panel").get_by_role("button", name=".csv", exact=True)).to_have_attribute("aria-pressed", "true")
+    save()
+    expect(page.locator("#message")).to_contain_text('already a file called "all.csv"')
+    assert fly.open(folders / "all.csv").row_count == 1
+    press(page, "Replace it")
+    expect(page.locator("#message")).to_contain_text("Saved as")
+    assert fly.open(folders / "all.csv").row_count == 344
+
+
+def test_changes_from_other_programs_leave_the_save_panel_alone(page, penguins, api):
+    press(page, "Save", "#toolbar")
+    page.locator("#panel").get_by_label("File name").fill("mine")
+    api("tables/penguins/select_rows", {"rows": "1-3"})
+    expect(page.locator("#counts")).to_contain_text("3 selected")
+    expect(page.locator("#panel").get_by_label("File name")).to_have_value("mine")
+
+
+def test_the_folder_box_is_left_alone_while_it_is_in_use(page):
+    waiting = []
+    page.route("**/api/files", waiting.append)
+    press(page, "Open", "#toolbar")
+    where = page.locator("#panel").get_by_label("Folder", exact=True)
+    where.click()
+    page.wait_for_timeout(100)
+    waiting[0].continue_()
+    expect(page.locator(".tree [aria-selected=true]")).to_be_visible()
+    expect(where).to_have_value("")
+    where.blur()  # nothing was written, so it shows where the tree is
+    expect(where).to_have_value(os.path.realpath(os.getcwd()))

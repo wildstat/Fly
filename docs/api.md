@@ -1,0 +1,66 @@
+# Using Fly from other software
+
+## Web API
+
+`fly api` starts a server that other programs on the same computer can use, in any programming language. It shows an address
+and a token. Send the token with every request, in the `X-Fly-Token` header. `--port` and `--token` set your own.
+
+```
+fly api --port 8765 --token my-secret
+
+curl -H "X-Fly-Token: my-secret" http://127.0.0.1:8765/api/open -d '{"path": "/data/penguins.csv"}'
+curl -H "X-Fly-Token: my-secret" http://127.0.0.1:8765/api/tables/penguins/summarize \
+     -d '{"columns": "body_mass_g", "by": "species"}'
+```
+
+**Every command is an address.** To run `penguins.summarize(...)`, send its settings as JSON to
+`/api/tables/penguins/summarize`. The names are those in the [reference](reference.md). Name the table by its name or its
+variable.
+
+| Request | Does |
+| --- | --- |
+| `POST /api/open` | Open a file. Settings as for `open` |
+| `POST /api/tables` | Make a table: `{"name": "t", "columns": {"x": [1, 2]}}` |
+| `POST /api/tables/NAME/COMMAND` | Run a command. The answer is in `result` |
+| `GET /api/tables` | Every open table and its columns |
+| `GET /api/tables/NAME` | One table |
+| `GET /api/tables/NAME/rows?start=1&count=100` | Values, at most 10,000 rows at a time |
+| `POST /api/run` | Run a script: `{"script": "..."}`. Answers with `output`, `error` and `line`. The output has what was printed, and the value of any line that is just a value |
+| `POST /api/stop` | Stop the script that is running |
+| `GET /api/script` | The script of everything done so far |
+| `POST /api/save_script` | Save that script: `{"path": "..."}` |
+| `GET /api/files?folder=PATH` | The folders, and the files that can be opened, in a folder. Without `folder`, the folder a file was last opened from |
+| `GET /api/places` | Where looking for a file can begin: your home folder and the top of each disk |
+| `GET /api/commands` | Every command, setting and function, for programs that look them up |
+| `POST /api/quit` | Stop the server |
+
+In JSON, missing is `null` and a date is text such as `"2026-01-31"`. A condition is plain text: `{"rows": "age > 30"}`.
+To replace a missing value with `replace_values`, use the name `""`.
+
+A mistake gives status 400, or 404 for something that doesn't exist, with `{"error": "the reason"}`. Nothing has changed.
+Requests run one at a time.
+
+The server only answers programs on the same computer. Anyone with the token can read and write files as you, so keep it
+private.
+
+The window uses this same API. A program that has the window's address and token can work on the same tables, and the window
+shows its changes.
+
+## Python
+
+```python
+import fly
+
+penguins = fly.open(fly.sample())
+penguins.exclude_rows("is_missing(sex)")
+summary = penguins.summarize("body_mass_g", by="species")
+print(summary.column_values("body_mass_g_mean"))   # a list, with None for missing
+print(summary.array("body_mass_g_mean"))           # a NumPy array
+
+people = fly.table("people", {"age": [34, 51, None], "sex": ["F", "M", "F"]})
+result = fly.run("older = people.subset({age > 40})", {"people": people})
+print(result["older"])
+```
+
+Commands have the same names and settings as in the Fly language. Conditions and formulas are ordinary text. Problems raise
+`fly.StatError`.
