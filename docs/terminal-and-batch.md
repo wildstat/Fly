@@ -6,9 +6,9 @@
 the names of commands, tables and columns. Write `help()` for help and `quit` to leave.
 
 ```
-fly> penguins.select_rows({body_mass_g > 6000})
+fly> penguins.select_rows(body_mass_g > 6000)
 fly> penguins.selected_rows
-[170, 186]
+{170, 186}
 ```
 
 After an unfinished step, such as `if`, the prompt becomes `...` until you write its `end`. An empty line gives up on a

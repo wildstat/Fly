@@ -2,7 +2,7 @@
 
     weight / height ^ 2
     if([Body mass] > 4000, "heavy", "light")
-    species in ("Adelie", "Gentoo") and year >= 2008
+    species in {"Adelie", "Gentoo"} and year >= 2008
 
 A formula is read into a small tree and worked out one whole column at a time.
 It can only use columns and the functions listed here, so it is safe to accept
@@ -29,11 +29,18 @@ _TOKEN = re.compile(rf"""
   | (?P<column>\[(?:[^\]]|\]\])+\])
   | (?P<name>{_NAME})
   | (?P<variable>\$[^\W\d]\w*)
-  | (?P<op>\*\*|<=|>=|==|!=|<>|[-+*/^<>=(),])
+  | (?P<op>\*\*|<=|>=|==|!=|<>|[-+*/^<>=(),{{}}])
 """, re.VERBOSE)
 _INSERTED = re.compile(r"\[\$+[^\W\d]\w*\]")
 ROW_WORDS = ("all", "none", "selected", "excluded", "included")
 ROW_LIST = re.compile(r"\s*\d+(\s*-\s*\d+)?(\s*,\s*\d+(\s*-\s*\d+)?)*\s*")
+
+
+class Formula(str):
+    """A formula kept as a value in a script."""
+
+    def __repr__(self):
+        return f"formula({for_script(self)})"
 
 
 @dataclass
@@ -84,7 +91,9 @@ def insert(source, lookup):
     out = []
     for kind, text in _pieces(source):
         if kind == "variable":
-            text = _written(lookup(text[1:]), text)
+            value = lookup(text[1:])
+            alone = text == source.strip()
+            text = str(value) if alone and isinstance(value, Formula) else _written(value, text)
         elif kind == "column" and _INSERTED.fullmatch(text):
             if text.startswith("[$$"):
                 text = "[" + text[2:]
@@ -99,7 +108,9 @@ def insert(source, lookup):
 
 def _written(value, name):
     if isinstance(value, (list, tuple)):
-        return "(" + ", ".join(_written(x, name) for x in value) + ")"
+        return "{" + ", ".join(_written(x, name) for x in value) + "}"
+    if isinstance(value, Formula):
+        return f"({value})"
     if value is None:
         return "missing"
     if isinstance(value, (str, dt.date)):
@@ -107,7 +118,7 @@ def _written(value, name):
     if isinstance(value, (int, float)):
         text = v.show(float(value))
         return f"({text})" if value < 0 else text
-    raise StatError(f"{name} can't be used in a formula. Only numbers, text, dates and lists can.")
+    raise StatError(f"{name} can't be used in a formula. Only numbers, text, dates, lists and other formulas can.")
 
 
 # ---------------------------------------------------------------- reading
@@ -187,10 +198,10 @@ class _Parser:
                 self.fail('Compare two things at a time, joined with "and". Problem')
             return ("compare", {"==": "=", "<>": "!="}.get(op, op), left, right)
         if self.accept("in"):
-            return ("in", left, self.arguments())
+            return ("in", left, self.options())
         if self.accept("not"):
             self.expect("in")
-            return ("not", ("in", left, self.arguments()))
+            return ("not", ("in", left, self.options()))
         return left
 
     def added(self):
@@ -216,17 +227,21 @@ class _Parser:
         left = self.single()
         return ("math", "^", left, self.signed()) if self.accept("^", "**") else left
 
-    def arguments(self):
-        self.expect("(")
+    def options(self):
+        """The list after "in". Formulas saved by earlier versions have it in ( )."""
+        return self.arguments() if self.peek() == "(" else self.arguments("{", "}")
+
+    def arguments(self, start="(", stop=")"):
+        self.expect(start)
         out = []
-        if self.accept(")"):
+        if self.accept(stop):
             return out
         while True:
             out.append(self.either())
-            if self.accept(")"):
+            if self.accept(stop):
                 return out
             if not self.accept(","):
-                self.fail('Expected "," or ")"')
+                self.fail(f'Expected "," or "{stop}"')
 
     def single(self):
         if self.accept("("):
@@ -260,6 +275,9 @@ class _Parser:
                 raise StatError(f"{name} is written {FUNCTIONS[name].signature}, but was given {len(args)} "
                                 f"value{'' if len(args) == 1 else 's'}.")
             return ("call", name, args)
+        if self.peek() == "{":
+            raise StatError('A formula is written without { } around it, such as: age > 30. '
+                            'Only a list goes in { }, such as: species in {"Adelie", "Gentoo"}')
         self.fail("Expected a value")
 
 

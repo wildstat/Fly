@@ -18,7 +18,7 @@ def call(*args, text=""):
 def test_batch(tmp_path):
     script = tmp_path / "s.fly"
     script.write_text('print("got", arguments)\nt = open(arguments[1])\nprint(t.row_count)\n')
-    assert call("run", script, fly.sample(), "-x") == (0, f'got ["{fly.sample()}", "-x"]\n344\n', "")
+    assert call("run", script, fly.sample(), "-x") == (0, f'got {{"{fly.sample()}", "-x"}}\n344\n', "")
     assert call("run", "-c", "print(1 + 1)")[1] == "2\n"
     assert call("run", "-", text="print(3)")[1] == "3\n"
 
@@ -33,8 +33,8 @@ def test_batch_errors_have_a_status_and_a_line(tmp_path):
 
 
 def test_terminal():
-    code, out, _ = call("terminal", fly.sample(), text='penguins.row_count\nx = [1,\n2]\nx\nif 1 = 1\nprint("yes")\nend\nnope\n"abc\n\nquit\n')
-    assert code == 0 and "344" in out and "[1, 2]" in out and "yes" in out and 'Nothing is called "nope"' in out and "not closed" in out
+    code, out, _ = call("terminal", fly.sample(), text='penguins.row_count\nx = {1,\n2}\nx\nif 1 = 1\nprint("yes")\nend\nnope\n"abc\n\nquit\n')
+    assert code == 0 and "344" in out and "{1, 2}" in out and "yes" in out and 'Nothing is called "nope"' in out and "not closed" in out
 
 
 def test_terminal_shows_notes_about_a_file(tmp_path):
@@ -48,7 +48,9 @@ def test_completions():
     i.run(f'p = open("{fly.sample().replace(chr(92), "/")}")')
     assert completions(i, "p.sort", "sort") == ["sort_rows("]
     assert completions(i, 'p.sort_rows("body', "body") == ["body_mass_g"]
-    assert "median(" in completions(i, "p.select_rows({me", "me")
+    assert "median(" in completions(i, "p.select_rows(me", "me")
+    assert completions(i, 'p.add_column("x", formula: log(body', "body") == ["body_mass_g"]
+    assert completions(i, "p.select_rows(year > $argu", "argu") == ["arguments"]
     assert completions(i, "wh", "wh") == ["while"]
 
 

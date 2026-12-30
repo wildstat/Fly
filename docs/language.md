@@ -4,8 +4,8 @@ A script is a list of steps, one on each line. This one opens a file, chooses ro
 
 ```fly
 penguins = open("penguins.csv")
-penguins.exclude_rows({is_missing(sex)})
-summary = penguins.summarize("body_mass_g", by: ["species", "sex"], statistics: ["count", "mean", "sd"])
+penguins.exclude_rows(is_missing(sex))
+summary = penguins.summarize("body_mass_g", by: {"species", "sex"}, statistics: {"count", "mean", "sd"})
 summary.save("summary.csv")
 print(summary)
 ```
@@ -13,10 +13,11 @@ print(summary)
 ## The rules
 
 1. Text goes in quotes. That includes the names of columns: `"body_mass_g"`.
-2. A formula or a condition goes in curly brackets, and there columns are written without quotes: `{body_mass_g / 1000}`.
+2. A formula or a condition is written as it is, with no quotes round it or round its columns:
+   `penguins.select_rows(body_mass_g > 4000)`. Only the settings called `rows` and `formula` take one.
 3. A command is written after its table: `penguins.sort_rows("year")`.
 4. The first setting needs no name. Name the others with a colon: `penguins.sort_rows("year", descending: true)`.
-5. Anything in a list goes in square brackets, and lists count from 1: `["a", "b"][1]` is `"a"`.
+5. A list goes in curly brackets: `{"a", "b"}`. Square brackets pick an item, counting from 1: `{"a", "b"}[1]` is `"a"`.
 6. `=` gives a value to a name at the start of a line. Inside an expression it asks whether two things are equal.
 7. `#` starts a comment.
 
@@ -31,19 +32,19 @@ A step that ends inside a bracket, or after a sign such as `+` or a comma, conti
 | Date | `date("2026-01-31")` |
 | Missing | `missing` |
 | True and false | `true` is 1 and `false` is 0 |
-| List | `[1, 2, 3]`, or `1 to 3` |
-| Map | `["male": 1, "female": 2]`, and `[:]` when empty |
-| Formula | `{height / 2}` |
+| List | `{1, 2, 3}`, or `1 to 3` |
+| Map | `{"male": 1, "female": 2}`, and `{:}` when empty |
+| Formula | `formula(height / 2)` |
 
 Calculating with a list works on every item, just as a formula works on every row:
 
 ```fly
-print([1, 2, 3] * 10)
-print(mean([4, 8, missing]))
+print({1, 2, 3} * 10)
+print(mean({4, 8, missing}))
 ```
 
 ```output
-[10, 20, 30]
+{10, 20, 30}
 6
 ```
 
@@ -59,14 +60,15 @@ To test for a missing value, use `is_missing(x)`. `x = missing` is an error, bec
 
 ## Formulas
 
-Formulas use the same signs and functions, on whole columns at a time. Put a column name in square brackets if it has
-spaces or could be mistaken for something else: `{[Body mass] / 1000}`.
+A formula or condition goes in a command's `formula` or `rows` setting, or in `formula(...)`. It uses the same signs and
+functions as the rest of a script, on whole columns at a time. There, a plain name is always a column. Put a column name in
+square brackets if it has spaces or could be mistaken for something else: `[Body mass] / 1000`.
 
 ```fly
 penguins = open("penguins.csv")
-penguins.add_column("size", formula: {if(body_mass_g > 4500, "large", "small")})
-penguins.add_column("difference", formula: {body_mass_g - mean(body_mass_g, species)})
-penguins.select_rows({species in ("Adelie", "Gentoo") and year >= 2008})
+penguins.add_column("size", formula: if(body_mass_g > 4500, "large", "small"))
+penguins.add_column("difference", formula: body_mass_g - mean(body_mass_g, species))
+penguins.select_rows(species in {"Adelie", "Gentoo"} and year >= 2008)
 ```
 
 `mean(x)` is the mean of the whole column, and `mean(x, group)` is the mean of the row's own group.
@@ -76,21 +78,37 @@ To use a value from the script, write `$` before its name. To use a column whose
 ```fly
 penguins = open("penguins.csv")
 limit = 6000
-penguins.select_rows({body_mass_g > $limit})
+penguins.select_rows(body_mass_g > $limit)
 print(penguins.selected_rows)
-for name in ["bill_length_mm", "bill_depth_mm"]
-  penguins.select_rows({is_missing([$name])})
+for name in {"bill_length_mm", "bill_depth_mm"}
+  penguins.select_rows(is_missing([$name]))
   print(name, size(penguins.selected_rows))
 end
 ```
 
 ```output
-[170, 186]
+{170, 186}
 bill_length_mm 2
 bill_depth_mm 2
 ```
 
-Dates can be compared with text and shifted by days: `{visit > "2026-01-31"}`, `{visit + 7}`. One date minus another is
+To use a formula or condition more than once, keep it with `formula(...)`:
+
+```fly
+penguins = open("penguins.csv")
+heavy = formula(body_mass_g > 6000)
+penguins.select_rows($heavy)
+print(penguins.selected_rows)
+penguins.select_rows($heavy and bill_length_mm > 50)
+print(penguins.selected_rows)
+```
+
+```output
+{170, 186}
+{186}
+```
+
+Dates can be compared with text and shifted by days: `visit > "2026-01-31"`, `visit + 7`. One date minus another is
 a number of days.
 
 ## Graphs
@@ -110,9 +128,11 @@ Every command that needs rows takes them in the same ways:
 
 | Rows | Means |
 | --- | --- |
-| `{age > 30}` | Those that match a condition |
-| `5`, `[1, 2, 9]`, `"1-5, 9"` | By number |
+| `age > 30` | Those that match a condition |
+| `5`, `{1, 2, 9}`, `1 to 5`, `"1-5, 9"` | By number |
 | `"selected"`, `"excluded"`, `"included"`, `"all"`, `"none"` | By state |
+
+Rows kept in the script also need a `$`: `penguins.select_rows($chosen)`, or `penguins.select_rows($other.selected_rows)`.
 
 ## Decisions and repetition
 
@@ -147,7 +167,7 @@ function standard_error(values, digits: 3)
 end
 penguins = open("penguins.csv")
 print(standard_error(penguins.column_values("body_mass_g")))
-print(standard_error([1, 2, 3, 4], digits: 1))
+print(standard_error({1, 2, 3, 4}, digits: 1))
 ```
 
 ```output
@@ -178,7 +198,7 @@ Skipped: Can't open "no such file.csv": it doesn't exist.
 
 ## Reusing a name
 
-Giving a table's name to something else closes the old table: after `t = t.subset({x > 1})`, only the subset is open.
+Giving a table's name to something else closes the old table: after `t = t.subset(x > 1)`, only the subset is open.
 
 Every command and function is in the [reference](reference.md). In the terminal or the window, `help("sort_rows")` shows
 the same text.

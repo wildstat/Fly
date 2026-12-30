@@ -21,7 +21,7 @@ CASES = {
     "1 + 2 * 3": 7, "(1 + 2) * 3": 9, "-2 ^ 2": -4, "2 ^ 3 ^ 2": 512, "2 ^ -1": .5, "10 - 4 - 3": 3, "8 / 4 / 2": 1, "2 ** 3": 8, "- -3": 3,
     "x + y": [3, 2, None, 8], "x / y": [.5, None, None, 1], "0 / 0": None, "[body mass] + 1": 2, "[odd]]name]": 5,
     "x > 1": [0, 1, None, 1], "x == 2": [0, 1, None, 0], "x <> 2": [1, 0, None, 1], 'g = "a"': [1, 0, 1, None], "g < 'b'": [1, 0, 1, None],
-    'g in ("a", "z")': [1, 0, 1, None], "x not in (1, 2)": [0, 0, None, 1],
+    'g in ("a", "z")': [1, 0, 1, None], "x not in (1, 2)": [0, 0, None, 1], 'g in {"a", "z"}': [1, 0, 1, None], "x not in {1, 2}": [0, 0, None, 1],
     "x > 1 and y > 1": [0, 0, None, 1], "x > 1 or y > 1": [1, 1, 1, 1], "not x > 1": [1, 0, None, 0], "true or missing": 1, "false and missing": 0,
     "true and missing": None, "not missing": None,
     'if(x > 1, "big", "small")': ["small", "big", None, "big"], "if(x > 3, 3, x > 1, 2, 1)": [1, 2, None, 3], "if(x > 1, x)": [None, 2, None, 4],

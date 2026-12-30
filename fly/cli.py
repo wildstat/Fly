@@ -109,9 +109,11 @@ def completions(interpreter, line, word):
     before = line[:len(line) - len(word)]
     if before.endswith("."):
         options = [c + "(" for c in COMMANDS] + list(language.FACTS)
-    elif before.count('"') % 2 or before.count("{") > before.count("}") or before.endswith("["):
+    elif before.endswith("$"):
+        options = [*interpreter.variables, *(t.variable for t in interpreter.workspace.tables)]
+    elif before.count('"') % 2 or language.inside_formula(before):
         options = [c for t in interpreter.workspace.tables for c in t.column_names]
-        if before.count("{") > before.count("}"):
+        if not before.count('"') % 2:
             options += [f + "(" for f in fx.FUNCTIONS]
     else:
         options = [*interpreter.variables, *(t.variable for t in interpreter.workspace.tables), "print(",

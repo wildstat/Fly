@@ -317,7 +317,7 @@ def test_undo_history_is_limited(people):
 def test_a_new_selection_replaces_the_last_one_in_the_script(people):
     n = len(people.log)
     people.select_rows("1").select_rows("2").select_rows("age > 30")
-    assert people.log[n:] == ["people.select_rows({age > 30})"]
+    assert people.log[n:] == ["people.select_rows(age > 30)"]
     people.exclude_rows().select_rows("1").select_rows("2", mode="add")
     assert len(people.log) == n + 4
     assert people.undo().selected_rows == [1]

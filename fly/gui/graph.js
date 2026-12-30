@@ -286,7 +286,7 @@ function part(axis, from, to, pixels) {
   const [a, b] = [place(from), place(to)].sort((p, q) => p - q);
   if (axis.kind === "groups") {
     const inside = axis.levels.filter((_, i) => i + 0.4 >= a && i - 0.4 <= b);
-    return !inside.length ? false : inside.length === axis.levels.length ? "" : inside.length === 1 ? `${axis.name} = ${inside[0]}` : `${axis.name} in (${inside.join(", ")})`;
+    return !inside.length ? false : inside.length === axis.levels.length ? "" : inside.length === 1 ? `${axis.name} = ${inside[0]}` : `${axis.name} in {${inside.join(", ")}}`;
   }
   const places = Math.min(15, Math.max(0, 1 - Math.floor(Math.log10(span / pixels))));
   const write = x => axis.date ? quoteText(new Date(Math.round(x * 86400) * 1000).toISOString().slice(0, 19).replace("T", " ")) : String(Number(x.toFixed(places)));

@@ -335,7 +335,7 @@ class Plot:
                 "kind": "other",
                 "total": len(levels),
             }
-            rest["rows"] = f"{name} not in ({listed})"
+            rest["rows"] = f"{name} not in {{{listed}}}"
         return found, spot, rest
 
     @staticmethod
