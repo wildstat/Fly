@@ -832,20 +832,21 @@ class Table:
     # ------------------------------------------------------------ analyses
 
     @command("Analyses", kind="query")
-    def one_variable_analysis(self, columns, test_mean=None):
+    def one_variable_analysis(self, columns, overlay=None, test_mean=None):
         """Describe one column at a time, with graphs, statistics and 95% intervals.
 
         What is done depends on what a column is treated as. A continuous column gets a histogram, a box plot, statistics
         and quantiles. An ordinal or nominal column gets bars, counts and percents. The result is a report.
 
         columns: The column, or a list of columns. Each is analyzed on its own.
+        overlay: A column of groups. Each group is described on its own, and they share the graphs and tables.
         test_mean: A number to compare the mean of each continuous column with, by a t test. Left out, there is no test.
         """
         from .analysis import one_variable
-        return one_variable(self, _names(columns), test_mean)
+        return one_variable(self, _names(columns), overlay, test_mean)
 
     @command("Analyses", kind="query")
-    def two_variable_analysis(self, y, x, equal_variances=False):
+    def two_variable_analysis(self, y, x, overlay=None, equal_variances=False):
         """Describe how one column depends on another, with a graph, tests and 95% intervals.
 
         What is done depends on what the columns are treated as:
@@ -857,10 +858,11 @@ class Table:
 
         y: The column to explain, or a list of columns.
         x: The column that may explain it, or a list of columns. Every y is analyzed with every x.
+        overlay: A column of groups. The analysis is done for each group on its own, and they share the graphs and tables.
         equal_variances: Whether groups are taken to vary equally around their means. If not, Welch's tests are used.
         """
         from .analysis import two_variables
-        return two_variables(self, _names(y, "y"), _names(x, "x"), bool(equal_variances))
+        return two_variables(self, _names(y, "y"), _names(x, "x"), overlay, bool(equal_variances))
 
     # ------------------------------------------------------------ new tables
 

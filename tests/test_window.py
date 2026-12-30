@@ -980,6 +980,26 @@ def test_two_variables(page, penguins, tmp_path):
     expect(page.locator("#analysis-columns").get_by_role("button", name="Y: body_mass_g", exact=True)).to_have_attribute("aria-pressed", "false")
 
 
+def test_overlay_in_analyses(page, penguins):
+    press(page, "Two variables", "#toolbar")
+    use(page, "Y", "body_mass_g")
+    use(page, "X", "bill_length_mm")
+    use(page, "Overlay", "species")
+    analysis_code(page, 'penguins.two_variable_analysis("body_mass_g", x: "bill_length_mm", overlay: "species")')
+    expect(page.locator("#report")).to_contain_text("Gentoo: body_mass_g =")
+    use(page, "Overlay", "sex")  # takes the place of species
+    analysis_code(page, 'penguins.two_variable_analysis("body_mass_g", x: "bill_length_mm", overlay: "sex")')
+    use(page, "X", "sex")  # a column has one place at a time
+    analysis_code(page, 'penguins.two_variable_analysis("body_mass_g", x: {"bill_length_mm", "sex"})')
+    press(page, "One variable", "#toolbar")
+    use(page, "Overlay", "sex")
+    expect(page.locator("#report")).to_contain_text("Press Analyze beside")
+    use(page, "Analyze", "year")
+    analysis_code(page, 'penguins.one_variable_analysis("year", overlay: "sex")')
+    use(page, "Overlay", "sex")
+    analysis_code(page, 'penguins.one_variable_analysis("year")')
+
+
 def test_a_graph_in_a_report_opens_in_graphit(page, penguins):
     press(page, "Two variables", "#toolbar")
     use(page, "Y", "body_mass_g")
@@ -999,7 +1019,7 @@ def test_an_analysis_from_a_command_opens(page, penguins):
 
 def test_the_controls_of_analyses_never_change(page, penguins):
     controls = CONTROLS.replace("graph-", "analysis-")
-    for view, places in (("One variable", ["Analyze"]), ("Two variables", ["Y", "X"])):
+    for view, places in (("One variable", ["Analyze", "Overlay"]), ("Two variables", ["Y", "X", "Overlay"])):
         press(page, view, "#toolbar")
         before = page.evaluate(controls)
         assert len(before) > 25 and all(b.endswith("false,true") for b in before)
@@ -1020,7 +1040,7 @@ def test_reports_never_run_data_as_code(page, api):
     api("tables", {"name": "t", "columns": {"<img src=x onerror=alert(1)>": ["<script>bad()</script>", "b"], "x": [1, 2]}})
     page.reload()
     press(page, "One variable", "#toolbar")
-    page.locator("#analysis-columns [data-use]").nth(1).click()
+    page.locator("#analysis-columns [data-use]").nth(2).click()
     expect(page.locator("#report")).to_contain_text("<script>bad()</script>")
     assert page.locator("#report img, #report script").count() == 0
 

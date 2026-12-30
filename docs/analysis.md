@@ -101,6 +101,26 @@ If Y has more than two groups and X is continuous, swap them to compare the mean
 With two groups, the pair is compared with Welch's t test, or with the t test for equal variances. If the values of a
 group don't vary at all, its mean can be compared only with equal variances.
 
+## Overlay: the same analysis for each group
+
+Put a column of groups on **Overlay** (`overlay`) to do the analysis for each group on its own. The groups are drawn together,
+in colors of their own, and each table of results has a row for every group, so that they are easy to compare:
+
+```fly
+penguins = open("penguins.csv")
+a = penguins.two_variable_analysis("body_mass_g", x: "flipper_length_mm", overlay: "sex")
+fit = a.output_table("Fit")
+print(fit.column_values("overlay"), round(fit.column_values("r_squared"), 3))
+```
+
+```output
+{"female", "male"} {0.783, 0.749}
+```
+
+It works for every kind of analysis in this page. When Y and X are both groups, each group of the overlay gets a panel instead
+of a color. Overlay can have up to 12 groups, and rows where it is missing are left out. The groups of the overlay are not
+tested against each other. In `output_table`, the column that names them is always called `overlay`.
+
 ## Reading the results
 
 - **p value**: how often chance alone would give a result at least this extreme, if the tested statement were true. Below

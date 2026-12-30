@@ -181,6 +181,39 @@ def test_excluded_and_missing_rows_are_left_out(penguins):
     assert "no values" in words(penguins.one_variable_analysis("sex")) and "no rows" in words(penguins.two_variable_analysis("sex", "species"))
 
 
+@pytest.mark.parametrize("y, x", [("body_mass_g", "flipper_length_mm"), ("body_mass_g", "species"), ("island", "species"), ("sex", "body_mass_g")])
+def test_overlay_does_the_analysis_for_each_group(penguins, y, x):
+    penguins.exclude_rows("body_mass_g > 6000 or is_missing(sex)")
+    together, seen = penguins.two_variable_analysis(y, x, overlay="year"), 0
+    for year in ("2007", "2008", "2009"):
+        alone = penguins.subset(f"year = {year}", name="penguins").two_variable_analysis(y, x)
+        for t in [p for p in alone.parts if isinstance(p, analysis.OutputTable)]:
+            mine = [r for r in rows(together, t.title) if r.pop("overlay") == year]
+            answer = rows(alone, t.title)
+            if t.title in ("Counts", "Percents of each row"):  # a group that is empty in one year is still shown
+                mine = [{k: x for k, x in r.items() if x or k in answer[0]} for r in mine]
+            assert mine == answer
+            seen += 1
+    assert seen >= 6
+
+
+def test_overlay_in_one_variable_analysis(penguins):
+    found = penguins.one_variable_analysis(["body_mass_g", "species"], overlay="sex", test_mean=4200)
+    assert [(r["overlay"], r["count"], r["missing"]) for r in rows(found, "Statistics")] == [("female", 165, 0), ("male", 168, 0)]
+    assert len(rows(found, "Frequencies")) == 6 and len(rows(found, "Test of the mean")) == 2
+    assert "11 rows are left out because sex is missing" in words(found) and "male: 168 rows in 3 groups." in words(found)
+    assert all(p.graph.settings["overlay"] == "sex" for p in found.pictures)
+    table = next(p for p in found.parts if getattr(p, "title", "") == "Statistics")
+    assert table.columns[0].heading == "sex"
+
+
+def test_groups_of_overlay_without_an_answer(penguins):
+    found = penguins.two_variable_analysis("body_mass_g", "island", overlay="species")
+    assert "Chinstrap: There is only one group" in words(found) and [r["overlay"] for r in rows(found, "Test of equal means")] == ["Adelie"]
+    t = fly.table("t", {"y": ["a", "b", "a", "b", "a", "a"], "x": [1, 2, 4, 3, 5, 6], "g": ["p"] * 4 + ["q"] * 2})
+    assert "q: No curve can be fitted, because y is always a." in words(t.two_variable_analysis("y", "x", overlay="g"))
+
+
 def test_dates():
     t = fly.table("t", {"day": np.array(["2026-01-02", "2026-03-01", "NaT"], "datetime64[s]"), "x": [1, 2, 3]})
     assert rows(t.one_variable_analysis("day"), "Statistics") == [{"count": 2, "missing": 1, "first": "2026-01-02", "last": "2026-03-01"}]
@@ -206,7 +239,9 @@ def test_too_many_groups():
 @pytest.mark.parametrize("make, message", [
     (lambda t: t.one_variable_analysis([]), "at least one column"), (lambda t: t.one_variable_analysis("sexx"), 'Did you mean "sex"'),
     (lambda t: t.one_variable_analysis("sex", test_mean=3), "Only a continuous"), (lambda t: t.one_variable_analysis("year", test_mean="x"), "must be a number"),
-    (lambda t: t.two_variable_analysis("sex", []), "one for x"), (lambda t: t.two_variable_analysis("sex", ["year", "sex"]), "is on both")])
+    (lambda t: t.two_variable_analysis("sex", []), "one for x"), (lambda t: t.two_variable_analysis("sex", ["year", "sex"]), "is on both"),
+    (lambda t: t.two_variable_analysis("sex", "year", overlay="sex"), "used for both"), (lambda t: t.one_variable_analysis("sex", overlay="sex"), "used for both"),
+    (lambda t: t.one_variable_analysis("sex", overlay="body_mass_g"), "overlay can have 12"), (lambda t: t.one_variable_analysis("sex", overlay=["year"]), "name of one column")])
 def test_mistakes(penguins, make, message):
     with pytest.raises(fly.StatError, match=message):
         make(penguins)

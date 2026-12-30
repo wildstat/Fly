@@ -71,6 +71,7 @@ command in the group "Analyses" that gives a `Report`, and add it to `ANALYSES` 
 | Decision | Reason |
 | --- | --- |
 | The measures of the columns decide the analysis | There is nothing to look up or choose between |
+| Overlay does the whole analysis again for each group, and puts the tables together (`Overlay.each`) | Every analysis gets it without any code of its own |
 | Intervals are always 95% | One setting fewer, and the usual choice |
 | Variances may differ unless you say otherwise | Welch's tests are right either way, and lose little when the variances are equal |
 | Every pair of groups is compared with allowance for the number of pairs | Leaving that out finds too many differences |

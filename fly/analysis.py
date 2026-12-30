@@ -9,6 +9,8 @@ What is done depends only on what the columns are treated as, so there is little
                     groups by groups            counts, percents and a test of independence
                     two groups by continuous    logistic regression
 
+With an overlay column, all of this is done for each of its groups. They share each graph, and each table of results.
+
 Each function here takes plain arrays and gives words and output tables, so the arithmetic can be tested alone. All
 intervals are 95% intervals.
 """
@@ -27,6 +29,7 @@ from .report import Heading, OutputColumn, OutputTable, Picture, Report, Words
 
 MOST_LEVELS = 200  # groups that can be analyzed
 MOST_ACROSS = 30  # groups that can be the columns of a table of counts
+MOST_OVERLAID = 12  # groups of the overlay column
 MOST_COMPARED = 12  # groups for which every pair is compared
 SIZE = {"width": 480, "height": 300, "title": ""}  # of each graph. The heading above it says what it shows
 GROUPS_HINT = "Treat it as continuous if its values are amounts."
@@ -40,7 +43,7 @@ F = OutputColumn("f", "statistic", "F")
 T, DF = OutputColumn("t", "statistic"), OutputColumn("df", "df")
 
 
-def one_variable(table, columns, test_mean):
+def one_variable(table, columns, overlay, test_mean):
     """The report of a one variable analysis."""
     chosen = [table.column(x) for x in columns]
     if not chosen:
@@ -51,35 +54,44 @@ def one_variable(table, columns, test_mean):
             raise StatError("test_mean must be a number.")
         if not amounts:
             raise StatError("Only a continuous column of numbers has a mean to test.")
-    original, table = table, _keep(table)
-    included, parts = ~table._state.excluded, []
+    original, (table, over) = table, _keep(table, overlay, chosen)
+    included, parts = ~table._state.excluded, over.notes[:]
     for c in chosen:
-        data, missing = c.data[included], c.missing()[included]
+        missing = c.missing()
         parts.append(Heading(c.name))
-        if not (~missing).any():
+        if not (included & ~missing).any():
             parts.append(Words("There are no values to analyze. Every row is excluded or has a missing value."))
-        elif c.measure != "continuous":
+            continue
+        pictures = [_picture(table, c.name, overlay=over.name)]
+        if c.measure != "continuous":
             levels, codes = c.codes()
-            labels = _labels(c, levels)
-            counts = np.bincount(codes[included][~missing], minlength=len(levels))
-            if (counts > 0).sum() > MOST_LEVELS:
-                parts.append(Words(f"This has {(counts > 0).sum():,} different values, and up to {MOST_LEVELS} groups can be "
+            labels, found = _labels(c, levels), len(np.unique(codes[included & ~missing]))
+            if found > MOST_LEVELS:
+                parts.append(Words(f"This has {found:,} different values, and up to {MOST_LEVELS} groups can be "
                                    f"analyzed.{' ' + GROUPS_HINT if c.type != 'text' else ''}"))
                 continue
-            parts += [_picture(table, c.name), *frequencies([(x, int(k)) for x, k in zip(labels, counts) if k], int(missing.sum()))]
+
+            def describe(present, gaps, codes=codes, labels=labels):
+                counts = np.bincount(codes[present], minlength=len(labels))
+                return frequencies([(x, int(k)) for x, k in zip(labels, counts) if k], gaps)
         elif c.type == "date":
-            present = data[~missing]
-            row = [len(present), int(missing.sum()), v.show(present.min()), v.show(present.max())]
-            parts += [_picture(table, c.name), OutputTable("Statistics", (
-                COUNT, OutputColumn("missing", "count"), OutputColumn("first", "text"), OutputColumn("last", "text")), (row,))]
+            def describe(present, gaps, data=c.data):
+                days = data[present]
+                return [OutputTable("Statistics", (
+                    COUNT, OutputColumn("missing", "count"), OutputColumn("first", "text"), OutputColumn("last", "text")),
+                    ((len(days), gaps, v.show(days.min()), v.show(days.max())),))]
         else:
-            parts += [_picture(table, c.name), _picture(table, c.name, graph_type="box_plot")]
-            parts += describe_amounts(data[~missing], int(missing.sum()), test_mean)
+            pictures.append(_picture(table, c.name, overlay=over.name, graph_type="box_plot"))
+
+            def describe(present, gaps, data=c.data):
+                return describe_amounts(data[present], gaps, test_mean)
+        parts += pictures + over.each(
+            included & ~missing, lambda hit, group, missing=missing, describe=describe: describe(hit, int((group & missing).sum())))
     return Report(f"One variable analysis of {table.name}", parts, table=original,
-                  analysis=("one_variable_analysis", {"columns": columns, "test_mean": test_mean}))
+                  analysis=("one_variable_analysis", {"columns": columns, "overlay": overlay, "test_mean": test_mean}))
 
 
-def two_variables(table, ys, xs, equal_variances):
+def two_variables(table, ys, xs, overlay, equal_variances):
     """The report of a two variable analysis, with a part for each pair of a y and an x column."""
     ys, xs = [table.column(n) for n in ys], [table.column(n) for n in xs]
     if not ys or not xs:
@@ -90,8 +102,8 @@ def two_variables(table, ys, xs, equal_variances):
                             "formula, or treat it as ordinal.")
     if both := [c.name for c in ys if any(c is x for x in xs)]:
         raise StatError(f'x and y must be different columns, and "{both[0]}" is on both.')
-    original, table = table, _keep(table)
-    included, parts = ~table._state.excluded, []
+    original, (table, over) = table, _keep(table, overlay, [*ys, *xs])
+    included, parts = ~table._state.excluded, over.notes[:]
     for y in ys:
         for x in xs:
             keep = included & ~y.missing() & ~x.missing()
@@ -102,57 +114,131 @@ def two_variables(table, ys, xs, equal_variances):
             left_out = int(included.sum() - keep.sum())
             if left_out:
                 parts.append(Words(f"{left_out:,} row{' is' if left_out == 1 else 's are'} left out because of a missing value."))
-            parts += _pair(table, y, x, keep, equal_variances)
+            parts += _pair(table, y, x, keep, over, equal_variances)
     return Report(f"Two variable analysis of {table.name}", parts, table=original,
-                  analysis=("two_variable_analysis", {"y": [c.name for c in ys], "x": [c.name for c in xs],
+                  analysis=("two_variable_analysis", {"y": [c.name for c in ys], "x": [c.name for c in xs], "overlay": overlay,
                                                       "equal_variances": equal_variances}))
 
 
-def _pair(table, y, x, keep, equal_variances):
+def _pair(table, y, x, keep, over, equal_variances):
     """The parts of the report for one y and one x column."""
     groups = {}
     for c in (y, x):
         if c.measure != "continuous":
             levels, codes = c.codes()
-            used, at = np.unique(codes[keep], return_inverse=True)
+            used = np.unique(codes[keep])
             if len(used) > MOST_LEVELS:
                 hint = " " + GROUPS_HINT if c.type != "text" else ""
                 return [Words(f"{c.name} has {len(used):,} different values, and up to {MOST_LEVELS} groups can be analyzed.{hint}")]
             labels = _labels(c, levels)
-            groups[c.name] = [labels[i] for i in used], at
+            groups[c.name] = [labels[i] for i in used], np.searchsorted(used, codes)  # only the rows in keep are looked up
     if not groups:
-        a, b = x.data[keep], y.data[keep]
-        out = [_picture(table, x.name, y=y.name, graph_type="line_of_fit"), *line_of_fit(a, b, x.name, y.name)]
-        fit = stats.line_of_fit(a, b)
-        if fit and len(a) > 2:
-            out.insert(1, _residuals(a, b, fit, x))
-        return out
+        residuals = np.full(len(keep), np.nan)
+
+        def fit(hit, _):
+            a, b = x.data[hit], y.data[hit]
+            line = stats.line_of_fit(a, b)
+            if line and len(a) > 2:  # worked out from the middle, as the line itself is, so that large numbers lose nothing
+                residuals[hit] = (b - b.mean()) - line["slope"] * (a - a.mean())
+            return line_of_fit(a, b, x.name, y.name)
+        found = over.each(keep, fit)
+        pictures = [_picture(table, x.name, y=y.name, overlay=over.name, graph_type="line_of_fit")]
+        if not np.isnan(residuals).all():
+            pictures.append(_residuals(residuals, x, over))
+        return pictures + found
     if len(groups) == 2:
         (rows, i), (across, j) = groups[x.name], groups[y.name]
         if len(across) > MOST_ACROSS:
             return [Words(f"{y.name} has {len(across)} groups, and a table of counts can have {MOST_ACROSS} columns. "
                           f"Put {y.name} on x instead.")]
-        counts = np.zeros((len(rows), len(across)), int)
-        np.add.at(counts, (i, j), 1)
-        return [_picture(table, x.name, overlay=y.name, stacked=True), *cross_table(counts, rows, across, x.name, y.name)]
+
+        def cross(hit, _):
+            counts = np.zeros((len(rows), len(across)), int)
+            np.add.at(counts, (i[hit], j[hit]), 1)
+            return cross_table(counts, rows, across, x.name, y.name)
+        # the bars already show y as an overlay, so the groups get panels
+        size = {} if over.name is None else {"panels_across": over.name, "width": min(960, max(480, 160 + 200 * len(over.groups)))}
+        return [_picture(table, x.name, overlay=y.name, stacked=True, **size), *over.each(keep, cross)]
+    picture = _picture(table, x.name, y=y.name, overlay=over.name, graph_type="box_plot")
     if x.name in groups:
         labels, at = groups[x.name]
-        return [_picture(table, x.name, y=y.name, graph_type="box_plot"),
-                *compare_means([y.data[keep][at == k] for k in range(len(labels))], labels, equal_variances)]
+
+        def compare(hit, _):
+            some = [(label, y.data[hit & (at == k)]) for k, label in enumerate(labels)]
+            some = [(label, values) for label, values in some if len(values)]
+            return compare_means([g for _, g in some], [label for label, _ in some], equal_variances)
+        return [picture, *over.each(keep, compare)]
     labels, at = groups[y.name]
-    picture = _picture(table, x.name, y=y.name, graph_type="box_plot")
     if len(labels) != 2:
         count = "1 group" if len(labels) == 1 else f"{len(labels)} groups"
         return [picture, Words(f"{y.name} has {count}, and this analysis needs two. To compare the mean of {x.name} between the "
                                f"groups, put {x.name} on y and {y.name} on x.")]
-    return [picture, *logistic(x.data[keep], at == 1, x.name, y.name, labels)]
+    return [picture, *over.each(keep, lambda hit, _: logistic(x.data[hit], at[hit] == 1, x.name, y.name, labels))]
 
 
-def _keep(table):
-    """The table as it is now. A report keeps this, so its graphs always agree with its numbers."""
+class Overlay:
+    """The groups that an analysis is done for: those of the overlay column, or all rows together if there is none."""
+
+    def __init__(self, column, included):
+        self.column, self.name = column, column and column.name
+        self.notes, self.groups = [], [("", included)]  # the label of each group, and its rows
+        if column is None:
+            return
+        levels, codes = column.codes()
+        used = np.unique(codes[included & (codes >= 0)])
+        if len(used) > MOST_OVERLAID:
+            raise StatError(f'"{column.name}" has {len(used):,} groups, and overlay can have {MOST_OVERLAID} in an analysis.')
+        labels = _labels(column, levels)
+        self.groups = [(labels[k], included & (codes == k)) for k in used]
+        left_out = int((included & (codes < 0)).sum())
+        if left_out:
+            self.notes = [Words(f"{left_out:,} row{' is' if left_out == 1 else 's are'} left out because {column.name} is missing.")]
+
+    def each(self, keep, analyze):
+        """Do an analysis for each group, and put the results together.
+
+        analyze is given which rows to use and all the rows of the group. Tables with the same title become one, in which
+        the first column says which group a row is about. Words that are the same for every group are given once.
+        """
+        found = [(label, analyze(keep & group, group)) for label, group in self.groups if (keep & group).any()]
+        if self.column is None:
+            return found[0][1]
+        from .table import Table
+        said, tables = [[p.text for p in parts if isinstance(p, Words)] for _, parts in found], {}
+        shared = {t for t in said[0] if all(t in texts for texts in said)}
+        before = []  # shared words that come before any table, such as what is described
+        for p in found[0][1]:
+            if not isinstance(p, Words):
+                break
+            if p.text in shared:
+                before.append(p.text)
+        own = [Words(f"{label}: {t}") for (label, _), texts in zip(found, said) for t in texts if t not in shared]
+        for label, parts in found:
+            for t in parts:
+                if isinstance(t, OutputTable):
+                    columns, rows = tables.setdefault(t.title, (t.columns, []))
+                    rows += [(label, *r) for r in t.rows]
+        out = []
+        for title, (columns, rows) in tables.items():
+            first = OutputColumn(Table._clear("overlay", [c.name for c in columns]), "text", self.name)
+            out.append(OutputTable(title, (first, *columns), tuple(rows)))
+        after = [Words(t) for t in said[0] if t in shared and t not in before]
+        return [*map(Words, before), *own, *out, *after]
+
+
+def _keep(table, overlay, others):
+    """The table as it is now, and its overlay. A report keeps this, so its graphs always agree with its numbers."""
+    if overlay is not None and not isinstance(overlay, str):
+        raise StatError("overlay needs the name of one column.")
+    column = None if overlay is None else table.column(overlay)
+    if any(column is c for c in others):
+        raise StatError(f'overlay must be a different column from those that are analyzed, and "{overlay}" is used for both.')
     table = copy.copy(table)
     table._running = False
-    return table
+    over = Overlay(column, ~table._state.excluded)
+    if column is not None:
+        table._set(excluded=table._state.excluded | column.missing())
+    return table, over
 
 
 def _labels(column, levels):
@@ -160,19 +246,18 @@ def _labels(column, levels):
 
 
 def _picture(table, x, **settings):
-    title = f"{settings['y']} by {x}" if "y" in settings else f"{settings['overlay']} by {x}" if "overlay" in settings else x
+    title = f"{settings['y']} by {x}" if "y" in settings else f"{settings['overlay']} by {x}" if "stacked" in settings else x
     return Picture(table.graph(x, **{**SIZE, **settings}), title)
 
 
-def _residuals(x, y, fit, column):
-    """How far each point is from the line, which should show no pattern."""
+def _residuals(residuals, x, over):
+    """How far each point is from its line, which should show no pattern. Rows without a residual are missing."""
     from .table import Table
-    # worked out from the middle, as the line itself is, so that large numbers lose nothing
-    left = (y - y.mean()) - fit["slope"] * (x - x.mean())
-    title = "residual" if column.name != "residual" else "residual of y"
-    made = Table("residuals", [Column(column.name, "number", x.copy(), units=column.units), Column(title, "number", left)])
-    graph = made.graph(column.name, y=title, graph_type="points", **SIZE)
-    return Picture(graph, f"Residuals by {column.name}", in_window=False)
+    columns = [x.change(formula=None)] + ([over.column.change(formula=None)] if over.column else [])
+    title = Table._clear("residual", [c.name for c in columns])
+    made = Table("residuals", [*columns, Column(title, "number", residuals)])
+    graph = made.graph(x.name, y=title, overlay=over.name, graph_type="points", **SIZE)
+    return Picture(graph, f"Residuals by {x.name}", in_window=False)
 
 
 # ---------------------------------------------------------------- one variable
@@ -346,6 +431,8 @@ def _listed(names):
 def cross_table(counts, rows, across, row_name="x", column_name="y"):
     """Counts and row percents of two columns of groups, with tests that the columns are independent."""
     from .table import Table
+    used = counts.sum(axis=1) > 0
+    rows, counts = [label for label, some in zip(rows, used) if some], counts[used]
     by_row, by_column, n = counts.sum(axis=1), counts.sum(axis=0), int(counts.sum())
     names = [row_name]
     for label in across:
@@ -360,10 +447,12 @@ def cross_table(counts, rows, across, row_name="x", column_name="y"):
            OutputTable("Percents of each row", columns("percent", "count"), (
                *((label, *(100 * r / t).tolist(), int(t)) for label, r, t in zip(rows, counts, by_row)),
                ("all rows", *(100 * by_column / n).tolist(), n)))]
+    counts = counts[:, by_column > 0]  # a group that nobody is in, which is only shown for comparison, can't be tested
+    by_column = by_column[by_column > 0]
     if min(counts.shape) < 2:
         return [*out, Words("There is only one group in one of the columns, so there is nothing to test.")]
     expected = np.outer(by_row, by_column) / n
-    chi, df = float(((counts - expected) ** 2 / expected).sum()), (len(rows) - 1) * (len(across) - 1)
+    chi, df = float(((counts - expected) ** 2 / expected).sum()), (counts.shape[0] - 1) * (counts.shape[1] - 1)
     tests = [("Chi-square (Pearson)", chi, df, d.chi_square_upper(chi, df))]
     if counts.shape == (2, 2):
         tests.append(("Fisher's exact test", None, None, fisher(counts)))
@@ -395,6 +484,8 @@ def logistic(x, second, x_name="x", y_name="y", labels=("0", "1")):
     """Logistic regression with one predictor, fitted by maximum likelihood. second says which rows are in the second group."""
     n, ones = len(x), int(second.sum())
     about = Words(f"This describes the chance that {y_name} is {labels[1]} rather than {labels[0]}.")
+    if ones in (0, n):
+        return [Words(f"No curve can be fitted, because {y_name} is always {labels[1 if ones else 0]}.")]
     if x.min() == x.max():
         return [Words(f"No curve can be fitted, because {x_name} has only one value.")]
     a, b = x[~second], x[second]

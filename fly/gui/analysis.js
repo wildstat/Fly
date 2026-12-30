@@ -4,14 +4,14 @@
    it; this file only shows it. */
 
 const ANALYSES = {
-  one_variable_analysis: { places: [["columns", "Analyze"]], usual: { columns: [], test_mean: null },
+  one_variable_analysis: { places: [["columns", "Analyze"], ["overlay", "Overlay"]], usual: { columns: [], overlay: null, test_mean: null },
     start: "Press Analyze beside a column on the left. Each column is analyzed on its own." },
-  two_variable_analysis: { places: [["y", "Y"], ["x", "X"]], usual: { y: [], x: [], equal_variances: false },
+  two_variable_analysis: { places: [["y", "Y"], ["x", "X"], ["overlay", "Overlay"]], usual: { y: [], x: [], overlay: null, equal_variances: false },
     start: "Press Y beside the column to explain, and X beside the column that may explain it." },
 };
 const isAnalysis = view => view in ANALYSES;
 const settingsOf = (name = looking) => (v().analyses ??= {})[name] ??= structuredClone(ANALYSES[name].usual);
-const ready = (name, s) => ANALYSES[name].places.every(([k]) => s[k].length);
+const ready = (name, s) => Object.values(s).every(x => !Array.isArray(x) || x.length);   // several columns can go on every place but overlay
 
 let reportKey = "", reportWrong = "", reportAsked = 0, reportShown = null, analysisColumnsKey = "", analysisPath = {};
 
@@ -22,14 +22,14 @@ const analysisSettings = (name, s) => Object.fromEntries(Object.entries(s).filte
 function openAnalysis({ table: variable, analysis, settings }) {
   current = variable;
   const all = { ...ANALYSES[analysis].usual, ...settings };
-  for (const [k] of ANALYSES[analysis].places) all[k] = [all[k]].flat();
+  for (const [k] of ANALYSES[analysis].places) if (k !== "overlay") all[k] = list(all[k]);
   (v().analyses ??= {})[analysis] = all;
   look(analysis);
 }
 
 function drawAnalysis() {
   const t = table(), s = settingsOf();
-  for (const [k] of ANALYSES[looking].places) s[k] = s[k].filter(column);   // a column may have been deleted or renamed
+  for (const [k] of ANALYSES[looking].places) s[k] = Array.isArray(s[k]) ? s[k].filter(column) : s[k] && column(s[k]) ? s[k] : null;   // a column may have been deleted or renamed
   drawAnalysisColumns(t, s);
   drawAnalysisSettings(s);
   const name = `${current} ${looking}`;
@@ -56,16 +56,19 @@ function drawAnalysisColumns(t, s) {
     box.scrollTop = scroll;
   }
   for (const b of box.querySelectorAll("button[data-use]")) {
-    const chosen = s[b.dataset.use];
+    const chosen = list(s[b.dataset.use]);
     b.setAttribute("aria-pressed", b.dataset.name ? chosen.includes(b.dataset.name) : !chosen.length);
   }
 }
 
 /* Pressing a button uses a column, and pressing it again takes the column off. */
 function useColumn(place, name) {
-  const s = settingsOf(), other = { x: "y", y: "x" }[place];
-  const changes = { [place]: name === null ? [] : s[place].includes(name) ? s[place].filter(x => x !== name) : [...s[place], name] };
-  if (other && s[other].includes(name)) changes[other] = s[other].filter(x => x !== name);   // a column can't be both
+  const s = settingsOf(), changes = {};
+  if (place === "overlay") changes.overlay = s.overlay === name ? null : name;
+  else changes[place] = name === null ? [] : s[place].includes(name) ? s[place].filter(x => x !== name) : [...s[place], name];
+  for (const [other] of ANALYSES[looking].places) {   // a column has one place at a time
+    if (other !== place && name !== null && list(s[other]).includes(name)) changes[other] = other === "overlay" ? null : s[other].filter(x => x !== name);
+  }
   changeAnalysis(changes);
 }
 
