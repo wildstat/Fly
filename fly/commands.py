@@ -126,15 +126,17 @@ def code(value, setting=None):
     """Write a value as Fly code. The setting says when text is really a formula."""
     from . import formula as fx
     if isinstance(value, str) and (setting == "formula" or setting == "rows" and fx.is_condition(value)):
-        return "{" + fx.for_script(value.strip()) + "}"
+        from .language import read_alone
+        text = fx.for_script(value.strip())
+        return f"({text})" if read_alone(text, setting) else text
     if hasattr(value, "variable"):
         return value.variable
     if isinstance(value, dict):
-        return "[" + (", ".join(f"{code(k)}: {code(x)}" for k, x in value.items()) or ":") + "]"
+        return "{" + (", ".join(f"{code(k)}: {code(x)}" for k, x in value.items()) or ":") + "}"
     if isinstance(value, np.ndarray) and value.dtype == bool:
         value = np.flatnonzero(value) + 1
     if isinstance(value, (list, tuple, set, range, np.ndarray)):
-        return "[" + ", ".join(code(x) for x in value) + "]"
+        return "{" + ", ".join(code(x) for x in value) + "}"
     if isinstance(value, (np.datetime64, dt.date)):
         text = v.show(value)
         return f'date("{text}")' if text else "missing"

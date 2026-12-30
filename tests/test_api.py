@@ -27,7 +27,7 @@ def test_a_whole_session(api, tmp_path):
     assert api("tables/penguins%20summary/join", {"other": "penguins", "by": "species"})["result"]["rows"] == 344
     api("tables/penguins/save", {"path": str(tmp_path / "p.csv")})
     assert (tmp_path / "p.csv").exists()
-    assert "penguins.select_rows({body_mass_g > 6000})" in api("script")["script"]
+    assert "penguins.select_rows(body_mass_g > 6000)" in api("script")["script"]
     api("save_script", {"path": str(tmp_path / "s.fly")})
     assert (tmp_path / "s.fly").read_text() == api("script")["script"]
     assert api("tables/penguins")["unsaved"] is False
@@ -45,7 +45,7 @@ def test_new_table_and_dates(api):
 
 
 def test_run(api):
-    assert api("run", {"script": 't = table("t", ["x": [1, 2]])\nprint("hi")\nt.row_count'}) == {"output": "hi\n2", "error": None, "line": None}
+    assert api("run", {"script": 't = table("t", {"x": {1, 2}})\nprint("hi")\nt.row_count'}) == {"output": "hi\n2", "error": None, "line": None}
     r = api("run", {"script": "x = 1\nprint(x)\nnope"})
     assert r["output"] == "1" and r["line"] == 3 and "Nothing is called" in r["error"]
     assert api("run", {"script": "x + 1"})["output"] == "2"

@@ -177,7 +177,7 @@ class Table:
                     raise StatError("Say which rows, such as: age > 30")
                 return fx.matches(rows, self.column, n)
             spans = [[int(x) for x in part.split("-")] for part in rows.split(",")]
-        elif isinstance(rows, (int, np.integer)) and not isinstance(rows, bool):
+        elif isinstance(rows, (int, float, np.integer)) and not isinstance(rows, bool) and rows == rows // 1:
             spans = [[int(rows)]]
         elif isinstance(rows, (list, tuple, set, range, np.ndarray)):
             spans = [[_whole(x, "A row number", 1, max(n, 1))] for x in rows]
@@ -665,7 +665,7 @@ class Table:
         units: The units, such as "mm". Use "" for none.
         description: A note about the column. Use "" for none.
         decimals: How many decimal places to show, 0 to 15, or "auto". The stored values don't change.
-        order: The order of the groups, such as ["low", "medium", "high"]. Use [] for the usual order.
+        order: The order of the groups, such as {"low", "medium", "high"}. Use {} for the usual order.
         invalid: What to do with values that don't fit a new type: "refuse" or "missing".
         """
         c = self.column(column)

@@ -36,7 +36,8 @@ fails can always be taken back. Undo keeps 100 steps, or fewer if they need more
 | Python and NumPy underneath | Fast enough for millions of rows, tested numerics, and runs the same on macOS, Windows and Linux |
 | The window is a web page served from your own computer | One window for every system, with nothing more to install |
 | Fly's own language | It can be consistent throughout, and it can only do what Fly does, so scripts from others are safer to run |
-| Formulas in `{ }` and names in quotes | A name always means the same thing, and you can see which parts are about columns |
+| A formula is written plainly in the `rows` and `formula` settings and in `formula(...)`, and nowhere else | Conditions read naturally. In those places a plain name is always a column, and `$` marks a value from the script, so nothing depends on which names happen to exist |
+| Lists and maps in `{ }` | `[ ]` picks an item, and stays free for writing matrices |
 | One missing value for every type | R and Python each have several, which behave differently |
 | Rows count from 1 | The first row in the window is row 1 |
 | Rows can be selected or excluded, and nothing else | JMP also has hidden and labelled rows. Two states cover most needs |

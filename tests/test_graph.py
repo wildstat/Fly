@@ -369,7 +369,7 @@ def test_in_a_script(tmp_path, monkeypatch):
     opened, shown, i = [], [], Interpreter(write=lambda x: shown.append(x))
     monkeypatch.setattr("webbrowser.open", opened.append)
     path = (tmp_path / "g.svg").as_posix()
-    i.run(f't = table("t", ["x": [1, 2, 3], "y": [2, 4, 6]])\ng = t.graph("x", y: "y", graph_type: "line_of_fit")\nprint(g)\ng.save("{path}")\ng.show()')
+    i.run(f't = table("t", {{"x": {{1, 2, 3}}, "y": {{2, 4, 6}}}})\ng = t.graph("x", y: "y", graph_type: "line_of_fit")\nprint(g)\ng.save("{path}")\ng.show()')
     assert shown == ["Graph of t: line of fit, x x, y y\ny = 0 + 2 × x, R² 1.000, 3 rows"]
     assert ET.parse(path).getroot().tag == f"{SVG}svg" and opened[0].startswith("file:")
     assert i.workspace.log[1:] == [f't.graph("x", y: "y", graph_type: "line_of_fit").save("{path}")']
@@ -380,10 +380,10 @@ def test_in_a_script(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("script, message", [("g.svae(\"x\")", 'Did you mean "save"'), ('g.save("g.png")', "end in .svg"), ("g.save()", "path"), ("g + 1", "a graph"),
-                                             ("g.name", "a graph"), ('g.save("/no/such/folder/g.svg")', "Can't save"), ("t.graph({x})", "can't be a formula")])
+                                             ("g.name", "a graph"), ('g.save("/no/such/folder/g.svg")', "Can't save"), ("t.graph(formula(x))", "can't be a formula")])
 def test_mistakes_in_scripts(script, message):
     with pytest.raises(fly.StatError, match=message):
-        Interpreter().run(f't = table("t", ["x": [1, 2]])\ng = t.graph("x")\n{script}')
+        Interpreter().run(f't = table("t", {{"x": {{1, 2}}}})\ng = t.graph("x")\n{script}')
 
 
 def test_python(penguins):
@@ -400,5 +400,5 @@ def test_every_type_is_documented():
 
 def test_several_columns_in_a_script():
     shown = []
-    Interpreter(write=shown.append).run('t = table("t", ["a": [1, 2], "b": [3, 4], "g": ["p", "q"]])\nprint(t.graph(["a", "b"], overlay: "g"))')
+    Interpreter(write=shown.append).run('t = table("t", {"a": {1, 2}, "b": {3, 4}, "g": {"p", "q"}})\nprint(t.graph({"a", "b"}, overlay: "g"))')
     assert shown[0].startswith("Graph of t: histogram, x a and b, overlay g")

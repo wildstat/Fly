@@ -163,7 +163,7 @@ def test_column_settings(page, penguins):
     press(page, "ordinal", "#panel")
     logged(page, 'penguins.set_column("year", measure: "ordinal")')
     press(page, "2008", "#panel")
-    logged(page, "penguins.select_rows({year = 2008})")
+    logged(page, "penguins.select_rows(year = 2008)")
     page.locator("#panel").get_by_label("Units").fill("CE")
     press(page, "Set units", "#panel")
     expect(head(page, "year")).to_contain_text("ordinal, CE")
@@ -171,7 +171,7 @@ def test_column_settings(page, penguins):
     press(page, "Rename", "#panel")
     expect(page.locator("#panel h2")).to_have_text("Study year")
     page.locator("#panel").get_by_label("Move 2009 earlier").click()
-    logged(page, "order: [2007, 2009, 2008]")
+    logged(page, "order: {2007, 2009, 2008}")
     head(page, "sex").click()
     page.locator("#panel").get_by_label("New value for female").fill("F")
     press(page, "Replace values", "#panel")
@@ -194,7 +194,7 @@ def test_formula_column(page, penguins):
     page.keyboard.type(" / 1000, 1")
     page.locator("#panel .do").get_by_role("button", name="Add column").click()
     expect(cell(page, 1, 8)).to_have_text("3.8")
-    logged(page, 'penguins.add_column("kg", formula: {round(body_mass_g / 1000, 1)})')
+    logged(page, 'penguins.add_column("kg", formula: round(body_mass_g / 1000, 1))')
     cell(page, 1, 8).click()
     page.keyboard.type("5")
     expect(page.locator("#message")).to_contain_text("worked out by a formula")
@@ -261,7 +261,7 @@ def test_save_open_and_replace(page, penguins, tmp_path):
 
 
 def test_commands_and_window_share_the_tables(page, penguins):
-    page.fill("#commands", "small = penguins.subset({body_mass_g < 3000})\nprint(small.row_count)")
+    page.fill("#commands", "small = penguins.subset(body_mass_g < 3000)\nprint(small.row_count)")
     press(page, "Run")
     expect(page.locator("#output")).to_have_text("9")
     expect(page.locator("#tables")).to_contain_text("penguins subset")
@@ -289,7 +289,7 @@ def test_data_is_never_run_as_code(page, api):
 
 
 def test_long_tables_scroll_to_the_end(page, api):
-    api("run", {"script": 'big = table("big", ["n": 1 to 1000000])'})
+    api("run", {"script": 'big = table("big", {"n": 1 to 1000000})'})
     expect(cell(page, 1, 0)).to_have_text("1")
     page.locator("#grid").evaluate("g => g.scrollTop = g.scrollHeight")
     expect(cell(page, 1_000_000, 0)).to_have_text("1000000")
@@ -319,8 +319,8 @@ def test_bouncing_past_the_top_asks_for_nothing(page, penguins):
 
 
 def test_numbers_and_dates_are_never_cut_off(page, api):
-    api("run", {"script": """t = table("t", ["d": [date("2026-12-28")], "time": [date("2026-12-28 23:58:58")], "n": [-1234567.123456789]])
-t.add_column("later", formula: {d})"""})
+    api("run", {"script": """t = table("t", {"d": {date("2026-12-28")}, "time": {date("2026-12-28 23:58:58")}, "n": {-1234567.123456789}})
+t.add_column("later", formula: d)"""})
     expect(cell(page, 1, 3)).to_have_text("2026-12-28")
     for i in range(4):
         page.wait_for_function("e => e.scrollWidth <= e.clientWidth", arg=cell(page, 1, i).element_handle())
@@ -567,7 +567,7 @@ def test_making_a_graph(page, graphit):
     press(page, "Swap X and Y", "#graph-settings")
     code(page, 'penguins.graph("body_mass_g", y: "bill_length_mm", overlay: "species", panels_across: "island", graph_type: "line_of_fit", title: "Mass")')
     put(page, "Y", "body_mass_g")  # a column moves from one axis to the other
-    code(page, 'penguins.graph(y: ["bill_length_mm", "body_mass_g"], overlay: "species", panels_across: "island", title: "Mass")')
+    code(page, 'penguins.graph(y: {"bill_length_mm", "body_mass_g"}, overlay: "species", panels_across: "island", title: "Mass")')
     press(page, "Start over", "#graph-settings")
     expect(page.locator("#graph-picture .start")).to_be_visible()
     assert graphit.log == [graphit.log[0]]  # looking at graphs is not recorded
@@ -577,7 +577,7 @@ def test_several_columns(page, graphit):
     put(page, "X", "body_mass_g")
     put(page, "Y", "bill_length_mm")
     put(page, "Y", "bill_depth_mm")
-    code(page, 'penguins.graph("body_mass_g", y: ["bill_length_mm", "bill_depth_mm"])')
+    code(page, 'penguins.graph("body_mass_g", y: {"bill_length_mm", "bill_depth_mm"})')
     expect(page.locator('#graph-columns [data-place="y"][aria-pressed=true]')).to_have_count(2)
     until(page, "shown.frames.length === 1 && shown.spots.row.length === 684")
     # a box low on the graph holds only points of bill_depth_mm, and selects their rows
@@ -592,12 +592,12 @@ def test_several_columns(page, graphit):
     assert masses and max(masses) <= low + .31 * (high - low)
     put(page, "Y", "species")  # groups can't share an axis with amounts, so it goes back
     expect(page.locator("#message")).to_contain_text("can't share the y axis")
-    code(page, 'penguins.graph("body_mass_g", y: ["bill_length_mm", "bill_depth_mm"])')
+    code(page, 'penguins.graph("body_mass_g", y: {"bill_length_mm", "bill_depth_mm"})')
     press(page, "A graph for each", "#graph-settings")
     until(page, "shown.frames.length === 2")
     put(page, "Y", "species")
     until(page, "shown.frames.length === 3")
-    code(page, 'penguins.graph("body_mass_g", y: ["bill_length_mm", "bill_depth_mm", "species"], separate: true)')
+    code(page, 'penguins.graph("body_mass_g", y: {"bill_length_mm", "bill_depth_mm", "species"}, separate: true)')
     put(page, "Y", "bill_length_mm")
     until(page, "shown.frames.length === 2")
     put(page, "Y", "nothing")
@@ -642,7 +642,7 @@ def test_selecting_in_a_graph(page, graphit):
     page.mouse.move(*in_panel(page, .7, .4), steps=3)
     expect(page.locator("#graph-box")).to_be_visible()
     page.mouse.up()
-    logged(page, "penguins.select_rows({bill_length_mm >= ")
+    logged(page, "penguins.select_rows(bill_length_mm >= ")
     chosen = graphit.selected_rows
     assert chosen and all(graphit.column_values("body_mass_g", chosen))
     x, y, row = page.evaluate("[shown.spots.x[4], shown.spots.y[4], shown.spots.row[4]]")
@@ -657,6 +657,18 @@ def test_selecting_in_a_graph(page, graphit):
     page.mouse.down()
     page.mouse.up()
     expect(page.locator("#counts")).to_contain_text("0 selected")
+
+
+def test_selecting_across_groups_uses_a_list(page, graphit):
+    put(page, "X", "species")
+    put(page, "Y", "body_mass_g")
+    code(page, 'penguins.graph("species", y: "body_mass_g")')
+    page.mouse.move(*in_panel(page, .02, .02))
+    page.mouse.down()
+    page.mouse.move(*in_panel(page, .6, .98), steps=3)
+    page.mouse.up()
+    logged(page, 'penguins.select_rows(species in {"Adelie", "Chinstrap"}')
+    assert set(graphit.column_values("species", "selected")) == {"Adelie", "Chinstrap"}
 
 
 def test_selecting_bars_and_the_legend(page, graphit):
@@ -694,9 +706,9 @@ def test_saving_a_graph(page, graphit, tmp_path):
 
 
 def test_a_graph_from_a_command_opens_in_graphit(page, penguins):
-    page.fill("#commands", 'penguins.graph(["year", "species"], color: "sex", separate: true)')
+    page.fill("#commands", 'penguins.graph({"year", "species"}, color: "sex", separate: true)')
     press(page, "Run")
-    code(page, 'penguins.graph(["year", "species"], color: "sex", separate: true)')
+    code(page, 'penguins.graph({"year", "species"}, color: "sex", separate: true)')
     expect(page.locator("#output")).to_contain_text("Graph of penguins: histogram, bars")
     press(page, "Rename", "#toolbar")  # a button with settings goes back to the table
     expect(page.locator("#panel")).to_be_visible()
@@ -748,3 +760,31 @@ def test_columns_can_not_be_dragged(page, graphit):
     for name in os.listdir(gui):
         text = open(os.path.join(gui, name), encoding="utf-8").read()
         assert not re.search(r"draggable|dragstart|dragover|dragenter|dataTransfer|[\"']drop[\"']", text), name
+
+
+def test_quit_closes_the_page(page, penguins, server):
+    penguins.sort_rows("year")
+    # A new tab with nothing before it, which is how Fly opens. A script may not close other tabs
+    blank = page.context.new_page()
+    with page.context.expect_page(timeout=5000) as opened:
+        blank.evaluate("address => { window.open(address, '_blank', 'noopener') }", f"http://127.0.0.1:{server.server_address[1]}/#test-token")
+    page = opened.value
+    problems = []
+    page.on("pageerror", lambda e: problems.append(str(e)))
+    expect(cell(page, 1, 0)).to_be_visible()
+    press(page, "Quit", "#toolbar")
+    expect(page.locator("#message")).to_contain_text("not saved: penguins")
+    with page.expect_event("close"):
+        page.get_by_role("button", name="Quit without saving").click()
+    assert problems == []
+
+
+def test_quit_says_so_when_the_browser_keeps_the_page(page, server):
+    address = f"http://127.0.0.1:{server.server_address[1]}/"
+    page.goto(address + "style.css")
+    page.goto(address)
+    press(page, "Quit", "#toolbar")
+    expect(page.locator("#has-quit")).to_contain_text("You can close this page.")
+    expect(page.locator("#toolbar")).to_be_hidden()
+    page.keyboard.press(f"{COMMAND}+z")
+    expect(page.locator("#message")).to_be_hidden()

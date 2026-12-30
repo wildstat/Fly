@@ -181,7 +181,7 @@ Change what a column holds and how it is treated and shown. Settings left out st
 | `units` (optional) | The units, such as "mm". Use "" for none. |
 | `description` (optional) | A note about the column. Use "" for none. |
 | `decimals` (optional) | How many decimal places to show, 0 to 15, or "auto". The stored values don't change. |
-| `order` (optional) | The order of the groups, such as ["low", "medium", "high"]. Use [] for the usual order. |
+| `order` (optional) | The order of the groups, such as {"low", "medium", "high"}. Use {} for the usual order. |
 | `invalid` (optional) | What to do with values that don't fit a new type: "refuse" or "missing". |
 
 ### set_formula
@@ -295,7 +295,7 @@ Copy some rows and columns to a new table. Formula columns become ordinary value
 
 ### summarize
 
-`table.summarize(columns: missing, by: missing, statistics: ["count", "mean", "sd"], name: missing)`
+`table.summarize(columns: missing, by: missing, statistics: {"count", "mean", "sd"}, name: missing)`
 
 Make a table of statistics, with one row for each group. Excluded rows are left out.
 
@@ -461,7 +461,7 @@ Show values on one line.
 
 ### open
 
-`open(path, name: missing, header: true, missing: ["", "NA", "N/A", "NaN", "nan", "NULL", "null", "."], decimal_mark: "auto")`
+`open(path, name: missing, header: true, missing: {"", "NA", "N/A", "NaN", "nan", "NULL", "null", "."}, decimal_mark: "auto")`
 
 Open a file as a table.
 
@@ -482,13 +482,25 @@ Make a new table.
 | Setting | Meaning |
 | --- | --- |
 | `name` | What to call the table. |
-| `columns` (optional) | The columns, such as ["age": [34, 51], "sex": ["F", "M"]]. Left out, the table is empty. |
+| `columns` (optional) | The columns, such as {"age": {34, 51}, "sex": {"F", "M"}}. Left out, the table is empty. |
 
 ### list_tables
 
 `list_tables()`
 
 A list of the open tables.
+
+### formula
+
+`formula(formula)`
+
+Keep a formula or a condition, to use in several commands.
+
+Give the result a name, then write $ before that name where the formula is needed: table.select_rows($heavy).
+
+| Setting | Meaning |
+| --- | --- |
+| `formula` | The formula or condition, such as body_mass_g > 4500. |
 
 ### size
 

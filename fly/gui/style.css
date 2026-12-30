@@ -37,6 +37,7 @@ h2 { font-size: 12px; font-weight: 600; margin: 0 0 6px; }
 #chooser .gap { width: 10px; }
 #counts { margin-left: 8px; color: var(--quiet); font-variant-numeric: tabular-nums; }
 #message { padding: 7px 12px; background: var(--bad-soft); color: var(--bad); display: flex; gap: 10px; align-items: center; }
+#has-quit { margin: auto; text-align: center; font-size: 15px; }
 #message.good { background: var(--soft); color: var(--ink); }
 #message span { flex: 1; white-space: pre-wrap; }
 

@@ -85,8 +85,8 @@ type. The columns can then be of any kind. There can be up to 36.
 
 ```fly
 penguins = open("penguins.csv")
-penguins.graph("body_mass_g", y: ["bill_length_mm", "bill_depth_mm"], graph_type: "line_of_fit").save("together.svg")
-penguins.graph("species", y: ["bill_length_mm", "bill_depth_mm", "body_mass_g"], separate: true).save("separate.svg")
+penguins.graph("body_mass_g", y: {"bill_length_mm", "bill_depth_mm"}, graph_type: "line_of_fit").save("together.svg")
+penguins.graph("species", y: {"bill_length_mm", "bill_depth_mm", "body_mass_g"}, separate: true).save("separate.svg")
 ```
 
 A row with a missing value is left out only for the pairs that need it.
@@ -118,7 +118,7 @@ This makes one picture for each column, with no window at all:
 
 ```fly
 penguins = open("penguins.csv")
-for name in ["bill_length_mm", "body_mass_g"]
+for name in {"bill_length_mm", "body_mass_g"}
   penguins.graph(name, overlay: "species", width: 600, height: 400).save(join_text(name, ".svg"))
 end
 ```

@@ -2,7 +2,7 @@
 
     penguins = open("penguins.csv")
     limit = 4000
-    penguins.select_rows({body_mass_g > $limit})
+    penguins.select_rows(body_mass_g > $limit)
     heavy = penguins.subset(name: "Heavy penguins")
     print(heavy.row_count)
 
@@ -24,6 +24,7 @@ from . import values as v
 from .column import Column
 from .commands import COMMANDS, Command, bind
 from .errors import StatError, suggest
+from .formula import Formula
 from .graph import GRAPH_COMMANDS, Graph
 from .table import Table, _guess_type
 from .workspace import Workspace
@@ -35,10 +36,21 @@ _TOKEN = re.compile(r"""
   | (?P<line>\n)
   | (?P<number>(\d+\.\d+|\.\d+|\d+)([eE][+-]?\d+)?)
   | (?P<text>"(?:[^"]|"")*"|'(?:[^']|'')*')
-  | (?P<formula>\{(?:[^{}"'\[]|"(?:[^"]|"")*"|'(?:[^']|'')*'|\[(?:[^\]]|\]\])*\])*\})
+  | (?P<inserted>\$[^\W\d]\w*)
   | (?P<name>[^\W\d]\w*)
-  | (?P<op>\*\*|<=|>=|==|!=|<>|[-+*/^<>=(),.:\[\]])
+  | (?P<op>\*\*|<=|>=|==|!=|<>|[-+*/^<>=(),.:\[\]{}])
 """, re.VERBOSE)
+_NAMED = re.compile(r"(?:\s|\#[^\n]*\n)*([^\W\d]\w*)\s*:")
+_FORMULA_PART = re.compile(r"""
+    (?P<comment>\#[^\n]*)
+  | (?P<whole>"(?:[^"]|"")*"|'(?:[^']|'')*'|\[(?:[^\]]|\]\])+\]|[^"'\[\](){},\#]+)
+  | (?P<start>[({])
+  | (?P<stop>[)}])
+  | (?P<comma>,)
+  | (?P<other>[\[\]])
+""", re.VERBOSE)
+_TEXT = re.compile(r'"(?:[^"]|"")*"' + r"|'(?:[^']|'')*'")
+FORMULA_SETTINGS = ("rows", "formula")  # settings of commands in which names are columns
 _CONTINUES = ("+", "-", "*", "/", "^", "**", "<=", ">=", "==", "!=", "<>", "<", ">", "=", ",", ":", ".",
               "and", "or", "not", "in", "to")
 MAX_DEPTH = 150
@@ -60,29 +72,54 @@ class Stopped(Exception):
     """The person asked for the script to stop."""
 
 
-class Formula(str):
-    """A formula written in { } in a script."""
-
-    def __repr__(self):
-        return "{" + fx.for_script(self) + "}"
-
-
 # ---------------------------------------------------------------- reading
 
-def _tokens(source):
+def _settings_of(out):
+    """The names of the settings that follow a bracket, if any of them can be a formula."""
+    kind, name, _ = out[-1] if out else ("", "", 0)
+    before = out[-2][1] if len(out) > 1 else ""
+    if kind == "name" and before == "." and name in COMMANDS:
+        return [p["name"] for p in COMMANDS[name].parameters]
+    return ["formula"] if kind == "name" and name == "formula" and before not in (".", "function") else []
+
+
+def _formula_text(source, at, line):
+    """Read a formula up to the comma or bracket that ends it. Returns the text, without comments, and where it ends."""
+    out, depth = [], 0
+    while at < len(source):
+        m = _FORMULA_PART.match(source, at)
+        if not m:
+            raise Incomplete("A quote is not closed.", line + source.count("\n", 0, at))
+        kind = m.lastgroup
+        if not depth and kind in ("stop", "comma"):
+            return "".join(out), at
+        depth += (kind == "start") - (kind == "stop")
+        if kind != "comment":
+            out.append(m.group())
+        at = m.end()
+    problem = Incomplete("A bracket is not closed.", line)
+    problem.in_formula = True
+    raise problem
+
+
+def _tokens(source, inserted=False):
+    """Split a script into pieces. inserted says whether $name is allowed outside a formula."""
     out, at, line, depth = [], 0, 1, 0
+    calls = []  # for each open bracket, [names of its settings, how many have been read]
+    formula = None  # the setting whose formula starts here
     while at < len(source):
         m = _TOKEN.match(source, at)
         if not m:
             c = source[at]
-            if c in "\"'{":
-                raise Incomplete("A formula is not closed with }." if c == "{" else "A quote is not closed.", line)
-            hint = {";": " Put each step on its own line.", "$": " $ is only used inside { }.",
-                    "}": " There is no { before it."}.get(c, "")
+            if c in "\"'":
+                raise Incomplete("A quote is not closed.", line)
+            hint = {";": " Put each step on its own line."}.get(c, "")
             raise ScriptError(f'Can\'t read "{c}".{hint}', line)
         kind, text = m.lastgroup, m.group()
+        if kind == "inserted" and not inserted:
+            raise ScriptError(f'Can\'t read "{text}". $ is only used inside a formula or condition.', line)
         if kind == "op":
-            depth = max(0, depth + (text in "([") - (text in ")]"))
+            depth = max(0, depth + (text in "([{") - (text in ")]}"))
         elif kind == "name" and text.lower() in KEYWORDS and text != text.lower():
             raise ScriptError(f'Write "{text.lower()}" in small letters.', line)
         if kind == "line":
@@ -93,16 +130,49 @@ def _tokens(source):
             out.append((kind, text, line))
         line += text.count("\n")
         at = m.end()
+        if kind != "op":
+            continue
+        if text in "([{":
+            calls.append([_settings_of(out[:-1]) if text == "(" else [], 0])
+        elif text in ")]}" and calls:
+            calls.pop()
+        elif text == "," and calls:
+            calls[-1][1] += 1
+        if text in ("(", ",") and calls and calls[-1][0]:
+            names, place = calls[-1]
+            named = _NAMED.match(source, at)
+            formula = named[1] if named else names[place] if place < len(names) else None
+            if named:
+                continue
+        elif text != ":":
+            formula = None
+        if formula in FORMULA_SETTINGS:
+            written, end = _formula_text(source, at, line)
+            if written.strip():
+                started = line + written[:len(written) - len(written.lstrip())].count("\n")
+                out.append((formula, written.strip(), started))
+            line += source.count("\n", at, end)
+            at = end
+        formula = None
     out.append(("line", "", line))
     out.append(("end", "", line))
     return out
 
 
+def inside_formula(line):
+    """Does this unfinished line stop inside a formula?"""
+    try:
+        _tokens(line)
+    except ScriptError as e:
+        return getattr(e, "in_formula", False)
+    return False
+
+
 class _Parser(fx._Parser):
     """Adds statements, lists and commands to the formula grammar."""
 
-    def __init__(self, source):
-        self.tokens, self.at = _tokens(source), 0
+    def __init__(self, source, inserted=False):
+        self.tokens, self.at = _tokens(source, inserted), 0
 
     def peek(self):
         kind, text, _ = self.tokens[self.at]
@@ -263,7 +333,7 @@ class _Parser(fx._Parser):
         if turn:
             self.at += 1
         if self.accept("in"):
-            options = self.arguments() if self.peek() == "(" else [self.added()]
+            options = self.arguments() if self.peek() == "(" else [self.added()]  # ( ) as in older formulas
             return ("not", ("in", left, options)) if turn else ("in", left, options)
         return left
 
@@ -287,8 +357,10 @@ class _Parser(fx._Parser):
             inside = self.either()
             self.expect(")")
             return inside
-        if self.accept("["):
-            return self.bracketed()
+        if self.accept("{"):
+            return self.braced()
+        if self.peek() == "[":
+            raise ScriptError('Lists go in { }, such as {"a", "b"}. Square brackets pick an item, as in x[1].', line)
         if self.accept("missing"):
             return ("missing",)
         if word := self.accept("true", "false"):
@@ -299,9 +371,12 @@ class _Parser(fx._Parser):
         if kind == "text":
             self.at += 1
             return ("literal", text[1:-1].replace(text[0] * 2, text[0]))
-        if kind == "formula":
+        if kind in FORMULA_SETTINGS:
             self.at += 1
-            return ("formula", text[1:-1].strip())
+            return (kind, text)
+        if kind == "inserted":
+            self.at += 1
+            return ("variable", text[1:])
         if kind == "name" and text not in KEYWORDS:
             self.at += 1
             return ("variable", text)
@@ -337,12 +412,12 @@ class _Parser(fx._Parser):
                 plain.append(self.either())
         return plain, named
 
-    def bracketed(self):
+    def braced(self):
         if self.accept(":"):
-            self.expect("]")
+            self.expect("}")
             return ("map", [])
         items, pairs = [], []
-        while not self.accept("]"):
+        while not self.accept("}"):
             if items or pairs:
                 self.expect(",")
             item = self.either()
@@ -362,6 +437,36 @@ def parse(source):
         raise ScriptError("The script has too many levels of brackets.", 1) from None
 
 
+def row_value(text):
+    """Read what says which rows as a value: a number, words in quotes, a list, a range or something from
+    the script. None means that it is a condition on the columns."""
+    if text.startswith("("):
+        return None
+    try:
+        reader = _Parser(text, inserted=True)
+        node = reader.added()
+        if reader.tokens[reader.at][0] != "line" or any(
+                kind == "name" and word not in KEYWORDS and reader.tokens[i - 1][1] != "."
+                for i, (kind, word, _) in enumerate(reader.tokens)):
+            return None
+    except (StatError, RecursionError):
+        return None
+
+    def is_value(node):
+        kind = node[0]
+        if kind == "negative":
+            return is_value(node[1])
+        return kind in ("variable", "fact", "index", "command", "to") or kind == "literal" and not isinstance(node[1], bool)
+    return node if is_value(node) or node[0] == "list" and all(map(is_value, node[1])) else None
+
+
+def read_alone(text, setting):
+    """Would a script read this formula as something else? Then it needs ( ) around it."""
+    if setting == "formula":
+        return _TEXT.fullmatch(text) is not None
+    return row_value(text) is not None
+
+
 # ---------------------------------------------------------------- values
 
 def show(value):
@@ -375,9 +480,9 @@ def show(value):
     if isinstance(value, Formula):
         return repr(value)
     if isinstance(value, dict):
-        return "[" + (", ".join(f"{_inner(k)}: {_inner(x)}" for k, x in value.items()) or ":") + "]"
+        return "{" + (", ".join(f"{_inner(k)}: {_inner(x)}" for k, x in value.items()) or ":") + "}"
     if isinstance(value, (list, tuple)):
-        return "[" + ", ".join(map(_inner, value)) + "]"
+        return "{" + ", ".join(map(_inner, value)) + "}"
     return v.show(value)
 
 
@@ -485,7 +590,7 @@ def _table(run, name, columns=None):
     """Make a new table.
 
     name: What to call the table.
-    columns: The columns, such as ["age": [34, 51], "sex": ["F", "M"]]. Left out, the table is empty.
+    columns: The columns, such as {"age": {34, 51}, "sex": {"F", "M"}}. Left out, the table is empty.
     """
     return run.workspace.add(make_table(name, columns))
 
@@ -494,7 +599,7 @@ def make_table(name, columns=None):
     from .commands import code
     columns = {} if columns is None else columns
     if not isinstance(columns, dict):
-        raise StatError('Give the columns with their names, such as ["age": [34, 51], "sex": ["F", "M"]].')
+        raise StatError('Give the columns with their names, such as {"age": {34, 51}, "sex": {"F", "M"}}.')
     made = []
     for key, values in columns.items():
         if not isinstance(values, (list, tuple, np.ndarray, range)):
@@ -509,6 +614,17 @@ def make_table(name, columns=None):
 def _list_tables(run):
     """A list of the open tables."""
     return list(run.workspace.tables)
+
+
+@_builtin("Formulas")
+def _formula(run, formula):
+    """Keep a formula or a condition, to use in several commands.
+
+    Give the result a name, then write $ before that name where the formula is needed: table.select_rows($heavy).
+
+    formula: The formula or condition, such as body_mass_g > 4500.
+    """
+    return formula
 
 
 @_builtin("Lists")
@@ -821,7 +937,18 @@ class Interpreter:
     def _get_variable(self, node, _):
         return self._variable(node[1])
 
+    def _get_rows(self, node, _):
+        value = row_value(node[1])
+        if value is None:
+            return self._get_formula(node, _)
+        out = self.value(value)
+        if isinstance(out, str) and not isinstance(out, Formula) and fx.is_condition(out):
+            raise StatError(f"Write a condition without quotes: {out}")
+        return out
+
     def _get_formula(self, node, _):
+        if _TEXT.fullmatch(node[1]):
+            raise StatError(f"Write the formula without quotes: {node[1][1:-1]}")
         text = fx.insert(node[1], self._variable)
         fx.parse(text)
         return Formula(text)
@@ -946,12 +1073,8 @@ class Interpreter:
             raise StatError(f'There is no command called "{name}".{hint}')
         args, kwargs = [self.value(x) for x in plain], {k: self.value(x) for k, x in named.items()}
         settings = bind(COMMANDS[name].function, name, (table, *args), kwargs).arguments
-        for key in ("rows", "formula"):
-            x = settings.get(key)
-            if isinstance(x, str) and not isinstance(x, Formula) and (key == "formula" or fx.is_condition(x)):
-                raise StatError(f"Write {'a condition' if key == 'rows' else 'the formula'} in curly brackets, without quotes: {{{x}}}")
         for key, x in settings.items():
-            if isinstance(x, Formula) and key not in ("rows", "formula"):
+            if isinstance(x, Formula) and key not in FORMULA_SETTINGS:
                 raise StatError(f"{key} can't be a formula. Text goes in quotes.")
         self.workspace.naming = naming
         args = [str(x) if isinstance(x, Formula) else x for x in args]

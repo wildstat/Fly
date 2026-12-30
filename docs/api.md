@@ -62,7 +62,7 @@ print(summary.array("body_mass_g_mean"))           # a NumPy array
 picture = penguins.graph("species", y="body_mass_g").svg()   # .save("mass.svg") writes it to a file
 
 people = fly.table("people", {"age": [34, 51, None], "sex": ["F", "M", "F"]})
-result = fly.run("older = people.subset({age > 40})", {"people": people})
+result = fly.run("older = people.subset(age > 40)", {"people": people})
 print(result["older"])
 ```
 
