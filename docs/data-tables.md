@@ -40,7 +40,8 @@ into ordinary values. Renaming a column updates the formulas that use it, and Fl
 
 Everything is on screen. There are no menus.
 
-- **Top:** a button for each command. Those that need settings open them in the panel on the right.
+- **Top:** a button for each command. Those that need settings open them in the panel on the right. **GraphIt** shows
+  [graphs](graphs.md) in place of the table, and **Data table** goes back.
 - **Select rows where:** type a condition such as `body_mass_g > 4000`, or row numbers such as `1-5, 9`.
 - **Table:** click a cell and type to change it. Click a row number to select the row; drag or hold Shift for several, or
   hold Command (Ctrl on Windows and Linux) to add or remove one. Type in the row marked + to add a row. You can copy and

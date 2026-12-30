@@ -28,6 +28,7 @@ class Command:
     def __init__(self, function, group, kind):
         self.name = function.__name__
         self.group = group
+        self.function = function
         self.kind = kind  # "change", "new table", "query" or "other"
         self.signature = inspect.signature(function)
         text = inspect.getdoc(function) or ""
@@ -69,7 +70,6 @@ def command(group, kind="change"):
 
     def mark(function):
         COMMANDS[function.__name__] = info = Command(function, group, kind)
-        info.function = function
 
         first = next((p["name"] for p in info.parameters), None)
 

@@ -13,12 +13,13 @@ from pathlib import Path as _Path
 
 from . import language as _language
 from .errors import StatError
+from .graph import Graph
 from .table import Table
 from .values import MISSING_WORDS as _MISSING_WORDS
 from .workspace import Workspace
 
-__version__ = "0.1.6"
-__all__ = ["open", "table", "run", "sample", "StatError", "Table", "Workspace"]
+__version__ = "0.3.0"
+__all__ = ["open", "table", "run", "sample", "StatError", "Graph", "Table", "Workspace"]
 
 
 def open(path, name=None, header=True, missing=_MISSING_WORDS, decimal_mark="auto"):

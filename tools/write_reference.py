@@ -8,13 +8,14 @@ from pathlib import Path
 from fly import formula as fx
 from fly import language, stats
 from fly.commands import COMMANDS
+from fly.graph import GRAPH_COMMANDS, GRAPH_TYPES
 
 TARGET = Path(__file__).parent.parent / "docs" / "reference.md"
 
 
-def entry(name, info, table=False):
+def entry(name, info, owner=""):
     settings = ", ".join(p["name"] if p["required"] else f"{p['name']}: {language.default_text(p['default'])}" for p in info.parameters)
-    out = [f"### {name}", "", f"`{'table.' if table else ''}{name}({settings})`", "", info.summary, ""]
+    out = [f"### {name}", "", f"`{owner}{name}({settings})`", "", info.summary, ""]
     for d in info.details:
         out += [d.replace("\n", " "), ""]
     if info.parameters:
@@ -32,7 +33,11 @@ def reference():
         out += [f"## {g}", ""]
         for name, c in COMMANDS.items():
             if c.group == g:
-                out += entry(name, c, table=True)
+                out += entry(name, c, "table.")
+    out += ["## Commands for a graph", "", "A graph is what `table.graph(...)` gives.", ""]
+    for name, c in GRAPH_COMMANDS.items():
+        out += entry(name, c, "graph.")
+    out += ["## Types of graph", "", "| Name | Shows |", "| --- | --- |", *[f"| `{k}` | {d} |" for k, d in GRAPH_TYPES.items()], ""]
     out += ["## Facts about a table", "", "These are written without brackets, such as `penguins.row_count`.", "",
             *[f"- `{f}`" for f in language.FACTS], "", "## Functions for scripts", "",
             "### print", "", "`print(value, value, ...)`", "", "Show values on one line.", ""]

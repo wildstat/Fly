@@ -93,6 +93,17 @@ bill_depth_mm 2
 Dates can be compared with text and shifted by days: `{visit > "2026-01-31"}`, `{visit + 7}`. One date minus another is
 a number of days.
 
+## Graphs
+
+```fly
+penguins = open("penguins.csv")
+g = penguins.graph("bill_length_mm", y: "body_mass_g", overlay: "species", graph_type: "line_of_fit")
+g.save("mass.svg")
+```
+
+A graph has its own commands, `save` and `show`. It follows its table: if the data change, so does the next picture.
+[Graphs](graphs.md) explains the settings.
+
 ## Choosing rows
 
 Every command that needs rows takes them in the same ways:
