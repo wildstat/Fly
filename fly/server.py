@@ -8,6 +8,7 @@ import datetime as dt
 import json
 import os
 import secrets
+import string
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -100,6 +101,8 @@ class Session:
                 return {"script": self.workspace.script}
             case ["files"]:
                 return folder(query["folder"]) if "folder" in query else self.start_folder()
+            case ["places"]:
+                return places()
             case ["tables"]:
                 return [table_info(t) for t in self.workspace.tables]
             case ["tables", name]:
@@ -219,6 +222,17 @@ def folder(path):
             continue
     return {"folder": str(here), "parent": str(here.parent), "folders": folders, "files": files,
             "separator": os.sep, "sample": SAMPLE}
+
+
+def places():
+    """Where looking for a file can begin: the home folder, and the top of each disk."""
+    drives = [f"{letter}:\\" for letter in string.ascii_uppercase if os.path.exists(f"{letter}:\\")] if os.name == "nt" else []
+    tops = [{"name": d, "folder": d} for d in drives] or [{"name": "Computer", "folder": os.path.abspath(os.sep)}]
+    try:
+        home = Path.home().resolve()
+    except (OSError, RuntimeError):
+        return tops
+    return [{"name": f"Home ({home.name})" if home.name else "Home", "folder": str(home)}, *tops]
 
 
 class Handler(BaseHTTPRequestHandler):
