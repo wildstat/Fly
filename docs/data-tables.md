@@ -90,6 +90,10 @@ Folders whose names start with a point are left out of the tree. To see one, wri
 The tree starts in the folder that a file was last opened from, even after you quit Fly. If that folder is gone, it starts
 in the folder Fly was started from.
 
+**Save** has the same tree, for choosing the folder to save in. Press a file in it to save over that file: its name and format
+are filled in, and Fly asks before it replaces anything. The tree starts in the folder you last saved in while the window has
+been open, or else in the folder that a file was last opened from.
+
 To choose the decimal mark yourself, press **Point: 1.5** or **Comma: 1,5** in the Open panel before you press
 **Open**, or use the `decimal_mark` setting: `open("prices.csv", decimal_mark: ",")`. Fly itself always shows, reads and
 saves numbers with a decimal point, so write `1.5` when you type or paste into a table.

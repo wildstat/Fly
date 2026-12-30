@@ -465,3 +465,37 @@ def test_a_folder_written_before_the_tree_has_loaded_is_kept(page, tmp_path):
     press(page, "Go", "#panel")
     expect(pick(page, "x.csv")).to_be_visible()
     expect(where).to_have_value(str(tmp_path.resolve()))
+
+
+def test_saving_with_the_folder_tree(page, folders, penguins):
+    def save():
+        page.locator("#panel .do").get_by_role("button", name="Save").click()
+    name, where = page.locator("#panel").get_by_label("File name"), page.locator("#panel").get_by_label("Folder", exact=True)
+    press(page, "Save", "#toolbar")
+    where.fill(str(folders))
+    press(page, "Go", "#panel")
+    pick(page, "trial two").click()
+    expect(where).to_have_value(str(folders / "trial two"))
+    expect(name).to_have_value("penguins")
+    save()
+    expect(page.locator("#message")).to_contain_text("Saved as")
+    assert fly.open(folders / "trial two" / "penguins.flytable").row_count == 344
+    press(page, "Save", "#toolbar")
+    expect(pick(page, "penguins.flytable")).to_be_visible()  # starts where it last saved
+    pick(page, "all.csv").click()
+    expect(name).to_have_value("all")
+    expect(page.locator("#panel").get_by_role("button", name=".csv", exact=True)).to_have_attribute("aria-pressed", "true")
+    save()
+    expect(page.locator("#message")).to_contain_text('already a file called "all.csv"')
+    assert fly.open(folders / "all.csv").row_count == 1
+    press(page, "Replace it")
+    expect(page.locator("#message")).to_contain_text("Saved as")
+    assert fly.open(folders / "all.csv").row_count == 344
+
+
+def test_changes_from_other_programs_leave_the_save_panel_alone(page, penguins, api):
+    press(page, "Save", "#toolbar")
+    page.locator("#panel").get_by_label("File name").fill("mine")
+    api("tables/penguins/select_rows", {"rows": "1-3"})
+    expect(page.locator("#counts")).to_contain_text("3 selected")
+    expect(page.locator("#panel").get_by_label("File name")).to_have_value("mine")

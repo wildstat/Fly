@@ -629,52 +629,66 @@ function folderTree({ choose, open }) {
 
 const size = bytes => bytes < 1000 ? `${bytes} bytes` : bytes < 1e6 ? `${Math.round(bytes / 1000)} KB` : `${(bytes / 1e6).toFixed(1)} MB`;
 
+/* The Folder box and the tree below it, kept in step. Used by Open and Save. */
+function folderChooser(start, choose, open = () => {}) {
+  let typed = false;
+  const path = text("", "Folder");
+  const tree = folderTree({
+    choose(folder, file, byHand) {
+      if (byHand) typed = false;
+      if (!typed) path.value = folder;   // the tree may finish loading while a path is being written
+      state.folder = folder;
+      choose(file, file && file.slice(folder.length).replace(/^[/\\]/, ""));
+    }, open });
+  const go = () => { typed = false; return attempt(() => tree.goTo(path.value)); };
+  path.addEventListener("input", () => { typed = true; });
+  path.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+  attempt(() => start ? tree.goTo(start).catch(() => tree.goTo()) : tree.goTo());   // without a start, where a file was last opened from
+  return { path, parts: [h("h3", {}, "Folder"), h("div", { className: "row" }, path, h("button", { type: "button", onclick: go }, "Go")), tree.box] };
+}
+let savedIn;                 // the folder last saved in, where Save starts next time
+
 const PANELS = {
   open() {
     const marks = { auto: "Decide from the file", ".": "Point: 1.5", ",": "Comma: 1,5" };
-    let mark = "auto", file = null, typed = false;
-    const path = text("", "Folder"), name = h("span", {}, "Open");
-    const button = h("button", { type: "button", className: "main", disabled: true, onclick: () => open(file, mark) }, name);
-    const tree = folderTree({
-      choose(folder, chosen, byHand) {
-        if (byHand) typed = false;
-        if (!typed) path.value = folder;   // the tree may finish loading while a path is being written
-        state.folder = folder; file = chosen;
-        button.disabled = !file;
-        name.textContent = file ? `Open ${file.slice(folder.length).replace(/^[/\\]/, "")}` : "Open";
-      },
-      open: file => open(file, mark),
-    });
-    const go = () => { typed = false; return attempt(() => tree.goTo(path.value)); };
-    path.addEventListener("input", () => { typed = true; });
-    path.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
-    attempt(() => tree.goTo());   // starts where a file was last opened from
-    return [h("div", { className: "open" }, h("h2", {}, "Open a file"),
-      h("h3", {}, "Folder"), h("div", { className: "row" }, path, h("button", { type: "button", onclick: go }, "Go")),
-      tree.box,
+    let mark = "auto", file = null;
+    const name = h("span", {}, "Open"), button = h("button", { type: "button", className: "main", disabled: true, onclick: () => open(file, mark) }, name);
+    const folder = folderChooser(undefined, (chosen, called) => {
+      file = chosen; button.disabled = !file;
+      name.textContent = file ? `Open ${called}` : "Open";
+    }, file => open(file, mark));
+    return [h("div", { className: "files" }, h("h2", {}, "Open a file"), folder.parts,
       h("h3", {}, "Decimal mark"), options(Object.keys(marks), mark, x => { mark = x; }, { label: x => marks[x] }),
       h("div", { className: "do" }, button, " ", h("button", { type: "button", onclick: () => { panel = "column"; draw(); } }, "Cancel")),
       h("h3", {}, "Sample data"), h("div", {}, h("button", { type: "button", onclick: openSample }, "penguins.csv (344 penguins)")))];
   },
   save() {
     let kind = ".flytable";
-    const t = table(), path = text(t.name, "File name");
+    const t = table(), path = text(t.name, "File name"), ending = /\.(flytable|csv|tsv)$/i, format = h("div");
+    const drawFormat = () => format.replaceChildren(options([".flytable", ".csv", ".tsv"], kind, x => { kind = x; }, { tidy: true }));
+    drawFormat();
+    const { path: folder, parts } = folderChooser(savedIn, (file, called) => {
+      if (!file) return;
+      path.value = called.replace(/\.(flytable|csv|tsv|txt)$/i, "");   // a file that is chosen is one to replace
+      if (ending.test(called)) { kind = called.match(ending)[0].toLowerCase(); drawFormat(); }
+    });
     const go = async (sure = false) => {
-      const file = path.value.replace(/\.(flytable|csv|tsv)$/i, "") + kind, full = /^([/~\\]|[A-Za-z]:)/.test(file) ? file : `${folder.value.replace(/[/\\]$/, "")}/${file}`;
+      const file = path.value.replace(ending, "") + kind, whole = /^([/~\\]|[A-Za-z]:)/.test(file);
+      if (!whole && !folder.value.trim()) return say("Choose a folder first.");
+      const full = whole ? file : `${folder.value.replace(/[/\\]$/, "")}/${file}`, cut = Math.max(full.lastIndexOf("/"), full.lastIndexOf("\\"));
+      const place = full.slice(0, cut) || "/";
       if (!sure) {
-        const cut = Math.max(full.lastIndexOf("/"), full.lastIndexOf("\\")), there = await attempt(() => api("files?folder=" + encodeURIComponent(full.slice(0, cut) || "/")));
+        const there = await attempt(() => api("files?folder=" + encodeURIComponent(place)));
         if (!there) return;
         if (there.files.some(f => f.name.toLowerCase() === full.slice(cut + 1).toLowerCase()))
           return say(`There is already a file called "${full.slice(cut + 1)}" in that folder.`, false, h("button", { onclick: () => go(true) }, "Replace it"));
       }
       const saved = await command("save", { path: full });
-      if (saved !== undefined) { done(saved); say(`Saved as ${full}`, true); }
+      if (saved !== undefined) { savedIn = place; done(saved); say(`Saved as ${full}`, true); }
     };
-    const folder = text(state.folder, "Folder");
-    return [h("h2", {}, `Save ${t.name}`), ...field("Name", path), ...field("Folder", folder), h("h3", {}, "Format"),
-      options([".flytable", ".csv", ".tsv"], kind, x => { kind = x; }, { tidy: true }),
+    return [h("div", { className: "files" }, h("h2", {}, `Save ${t.name}`), field("Name", path), parts, h("h3", {}, "Format"), format,
       h("p", {}, ".flytable keeps everything, including types, formulas and excluded rows. .csv and .tsv keep only names and values, for other programs."),
-      act("Save", () => go())];
+      act("Save", () => go()))];
   },
   rename() {
     const name = text(table().name, "Table name");
@@ -830,10 +844,10 @@ function drawPanel() {
   const t = table();
   if (!t && !["open", "column"].includes(panel)) panel = "column";
   if (["join", "append"].includes(panel) && state.tables.length < 2) panel = "column";
-  const key = panel === "open" ? "open" : panel === "column" ? JSON.stringify(["column", current, t?.version, t && v().columns[0]])
+  const key = panel === "open" ? "open" : panel === "save" ? JSON.stringify(["save", current, t.name]) : panel === "column" ? JSON.stringify(["column", current, t?.version, t && v().columns[0]])
     : JSON.stringify([panel, current, t.selected, t.columns.map(c => c.name), state.tables.length]);
   if (key === panelKey) return;
-  $("panel").classList.toggle("wide", panel === "open");
+  $("panel").classList.toggle("wide", ["open", "save"].includes(panel));
   const spot = panelKey.split(",").slice(0, 2).join() === key.split(",").slice(0, 2).join() ? $("panel").scrollTop : 0;
   panelKey = key;
   if (!t && panel === "column") $("panel").replaceChildren(h("h2", {}, "Settings"), h("p", {}, "Open a table to see its columns' settings here."));
