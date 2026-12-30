@@ -449,3 +449,19 @@ def test_the_folder_tree_when_the_way_there_is_private(page, tmp_path):
     press(page, "Go", "#panel")
     expect(pick(page, "x.csv")).to_be_visible()
     expect(page.locator("#message")).to_be_hidden()
+
+
+def test_a_folder_written_before_the_tree_has_loaded_is_kept(page, tmp_path):
+    (tmp_path / "x.csv").write_text("a\n1\n")
+    waiting = []
+    page.route("**/api/files", waiting.append)
+    press(page, "Open", "#toolbar")
+    where = page.locator("#panel").get_by_label("Folder", exact=True)
+    where.fill(str(tmp_path))
+    page.wait_for_timeout(100)
+    waiting[0].continue_()
+    expect(page.locator(".tree [aria-selected=true]")).to_be_visible()
+    expect(where).to_have_value(str(tmp_path))
+    press(page, "Go", "#panel")
+    expect(pick(page, "x.csv")).to_be_visible()
+    expect(where).to_have_value(str(tmp_path.resolve()))

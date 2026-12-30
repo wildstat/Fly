@@ -533,7 +533,7 @@ const text = (value, label) => h("input", { value, "aria-label": label });
 const done = made => { if (made !== undefined) { panel = "column"; draw(); } };
 
 /* A tree of the folders on this computer and the files in them that Fly can open. Each folder is read when it is opened.
-   choose(folder, file) is told what was picked, with no file for a folder. open(file) is told of a double click or Enter. */
+   choose(folder, file, byHand) is told what was picked, with no file for a folder. open(file) is told of a double click or Enter. */
 function folderTree({ choose, open }) {
   const box = h("div", { className: "tree", role: "tree", "aria-label": "Files" }, "Looking...");
   const same = (a, b) => a.normalize().toLowerCase() === b.normalize().toLowerCase();
@@ -563,7 +563,7 @@ function folderTree({ choose, open }) {
     n.box.setAttribute("aria-selected", true); n.box.tabIndex = 0;
     if (focus) n.box.focus({ preventScroll: true });
     n.row.scrollIntoView({ block: "nearest" });
-    choose(n.folder ? n.path : n.parent.path, n.folder ? null : n.path);
+    choose(n.folder ? n.path : n.parent.path, n.folder ? null : n.path, focus);
   }
 
   function shut(n) {
@@ -632,18 +632,21 @@ const size = bytes => bytes < 1000 ? `${bytes} bytes` : bytes < 1e6 ? `${Math.ro
 const PANELS = {
   open() {
     const marks = { auto: "Decide from the file", ".": "Point: 1.5", ",": "Comma: 1,5" };
-    let mark = "auto", file = null;
+    let mark = "auto", file = null, typed = false;
     const path = text("", "Folder"), name = h("span", {}, "Open");
     const button = h("button", { type: "button", className: "main", disabled: true, onclick: () => open(file, mark) }, name);
     const tree = folderTree({
-      choose(folder, chosen) {
-        path.value = state.folder = folder; file = chosen;
+      choose(folder, chosen, byHand) {
+        if (byHand) typed = false;
+        if (!typed) path.value = folder;   // the tree may finish loading while a path is being written
+        state.folder = folder; file = chosen;
         button.disabled = !file;
         name.textContent = file ? `Open ${file.slice(folder.length).replace(/^[/\\]/, "")}` : "Open";
       },
       open: file => open(file, mark),
     });
-    const go = () => attempt(() => tree.goTo(path.value));
+    const go = () => { typed = false; return attempt(() => tree.goTo(path.value)); };
+    path.addEventListener("input", () => { typed = true; });
     path.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
     attempt(() => tree.goTo());   // starts where a file was last opened from
     return [h("div", { className: "open" }, h("h2", {}, "Open a file"),
