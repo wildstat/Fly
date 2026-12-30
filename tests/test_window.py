@@ -883,3 +883,17 @@ def test_llm_panel_stop(page, llm):
     press(page, "Stop", "#llm")
     expect(page.locator("#llm-log .problem")).to_contain_text("Stopped.")
     expect(page.locator("#llm").get_by_role("button", name="Ask", exact=True)).to_be_enabled()
+
+
+def test_the_window_waits_for_all_of_its_parts(browser, server):
+    context = browser.new_context()
+    page = context.new_page()
+
+    def slowly(route):
+        page.wait_for_timeout(700)
+        route.continue_()
+    page.route("**/llm.js", slowly)
+    page.goto(f"http://127.0.0.1:{server.server_address[1]}/#test-token")
+    expect(page.locator("#toolbar button").first).to_be_visible()
+    expect(page.locator("#message")).to_be_hidden()
+    context.close()

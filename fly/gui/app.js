@@ -931,9 +931,10 @@ function draw() {
 }
 
 /* Other programs can change the same tables through the API, so look for news. */
-const polling = setInterval(() => { if (!busy && !editor && !document.hidden) refresh(true).catch(() => {}); }, 2000);
+const polling = setInterval(() => { if (catalogue && !busy && !editor && !document.hidden) refresh(true).catch(() => {}); }, 2000);
 
-(async () => {
+/* Begin once graph.js and llm.js are here too, because drawing uses them. */
+addEventListener("DOMContentLoaded", async () => {
   try { catalogue = await api("commands"); await refresh(); if (!table()) draw(); }
   catch (e) { say(e.message); }
-})();
+});
