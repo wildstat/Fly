@@ -77,8 +77,10 @@ async function seeLLM(fresh) {
   if (!news.length) return;
   await refresh();
   const open = x => state.tables.some(t => t.variable === x);
-  const made = news.flatMap(e => e.new_tables).filter(open).at(-1), graph = news.map(e => e.graph).filter(g => g && open(g.table)).at(-1);
-  if (graph) openGraph(graph.table, graph.settings);
+  const made = news.flatMap(e => e.new_tables).filter(open).at(-1);
+  const seen = news.filter(e => [e.graph, e.analysis].some(x => x && open(x.table))).at(-1);
+  if (seen?.graph) openGraph(seen.graph.table, seen.graph.settings);
+  else if (seen) openAnalysis(seen.analysis);
   else if (made && looking === "data") show(made);
 }
 

@@ -24,10 +24,12 @@ variable.
 | `POST /api/tables/NAME/COMMAND` | Run a command. The answer is in `result` |
 | `POST /api/tables/NAME/graph` | Make a graph. `result` has the picture as `svg`, the `code` that makes it, and `details` such as the line of fit |
 | `POST /api/tables/NAME/save_graph` | Save a graph: its settings, and the `path`. With `"replace": false`, a file already there is kept and `saved` is false |
+| `POST /api/tables/NAME/one_variable_analysis` | Analyze columns. So does `two_variable_analysis`. `result` has the report as `markdown`, and as `parts`: each has a `kind` ("heading", "text", "table" or "graph"), and a table has its `title`, `columns` and exact `rows` |
+| `POST /api/tables/NAME/save_report` | Save an analysis: `{"analysis": "one_variable_analysis", "settings": {"columns": "sex"}, "path": "sex.md"}`. `replace` works as for `save_graph` |
 | `GET /api/tables` | Every open table and its columns |
 | `GET /api/tables/NAME` | One table |
 | `GET /api/tables/NAME/rows?start=1&count=100` | Values, at most 10,000 rows at a time |
-| `POST /api/run` | Run a script: `{"script": "..."}`. Answers with `output`, `error` and `line`. The output has what was printed, and the value of any line that is just a value. If the last such value was a graph, `graph` has its table and settings |
+| `POST /api/run` | Run a script: `{"script": "..."}`. Answers with `output`, `error` and `line`. The output has what was printed, and the value of any line that is just a value. If the last such value was a graph, `graph` has its table and settings, and if it was an analysis, `analysis` does |
 | `POST /api/stop` | Stop the script that is running |
 | `GET /api/script` | The script of everything done so far |
 | `POST /api/save_script` | Save that script: `{"path": "..."}` |
@@ -82,6 +84,12 @@ print(summary.column_values("body_mass_g_mean"))   # a list, with None for missi
 print(summary.array("body_mass_g_mean"))           # a NumPy array
 
 picture = penguins.graph("species", y="body_mass_g").svg()   # .save("mass.svg") writes it to a file
+
+report = fly.report("Penguins")
+analysis = penguins.two_variable_analysis("body_mass_g", x="species")
+report.add("Body mass differs between species.").add(analysis)
+text = report.markdown()                                     # .save("penguins.md") writes it to a file, with its graphs
+print(analysis.output_table("Means").array("mean"))          # exact values, not rounded ones
 
 people = fly.table("people", {"age": [34, 51, None], "sex": ["F", "M", "F"]})
 result = fly.run("older = people.subset(age > 40)", {"people": people})

@@ -279,6 +279,35 @@ Give the graph a name to use it, such as g = t.graph("height"). Then g.save("hei
 | `width` (optional) | The width of the picture, from 200 to 4000. |
 | `height` (optional) | The height of the picture, from 200 to 4000. |
 
+## Analyses
+
+### one_variable_analysis
+
+`table.one_variable_analysis(columns, test_mean: missing)`
+
+Describe one column at a time, with graphs, statistics and 95% intervals.
+
+What is done depends on what a column is treated as. A continuous column gets a histogram, a box plot, statistics and quantiles. An ordinal or nominal column gets bars, counts and percents. The result is a report.
+
+| Setting | Meaning |
+| --- | --- |
+| `columns` | The column, or a list of columns. Each is analyzed on its own. |
+| `test_mean` (optional) | A number to compare the mean of each continuous column with, by a t test. Left out, there is no test. |
+
+### two_variable_analysis
+
+`table.two_variable_analysis(y, x, equal_variances: false)`
+
+Describe how one column depends on another, with a graph, tests and 95% intervals.
+
+What is done depends on what the columns are treated as: continuous y and continuous x: a line of fit; continuous y and groups x: a comparison of the means of the groups; groups y and groups x: counts, percents and a test of independence; two groups y and continuous x: logistic regression. The result is a report.
+
+| Setting | Meaning |
+| --- | --- |
+| `y` | The column to explain, or a list of columns. |
+| `x` | The column that may explain it, or a list of columns. Every y is analyzed with every x. |
+| `equal_variances` (optional) | Whether groups are taken to vary equally around their means. If not, Welch's tests are used. |
+
 ## New tables
 
 ### subset
@@ -441,6 +470,54 @@ Show the graph in your web browser.
 | `box_plot` | The median, the quartiles, and lines to the last values within 1.5 box lengths |
 | `heatmap` | Darker colors where more rows share the same x and y |
 
+## Commands for a report
+
+A report is what `report(...)` and the analyses give.
+
+### add
+
+`report.add(item)`
+
+Put something at the end of the report.
+
+| Setting | Meaning |
+| --- | --- |
+| `item` | Text, which can use Markdown, or a graph, a table, or another report such as an analysis. |
+
+### output_table
+
+`report.output_table(title)`
+
+One of the report's tables of results as a data table, with exact values, for further work.
+
+If several parts of the report have a table with this title, their rows are put together. The column called section says which part each row came from.
+
+| Setting | Meaning |
+| --- | --- |
+| `title` | The title of the table, such as "Estimates". |
+
+### markdown
+
+`report.markdown()`
+
+The report as Markdown text. Graphs are named but not included; save keeps them as pictures.
+
+### save
+
+`report.save(path)`
+
+Save the report, replacing any file already there.
+
+| Setting | Meaning |
+| --- | --- |
+| `path` | Where to save. The name must end in .md for Markdown, with the graphs as pictures in a folder beside it, or in .html for a web page with everything in one file. |
+
+### show
+
+`report.show()`
+
+Show the report in your web browser.
+
 ## Facts about a table
 
 These are written without brackets, such as `penguins.row_count`.
@@ -489,6 +566,18 @@ Make a new table.
 `list_tables()`
 
 A list of the open tables.
+
+### report
+
+`report(title)`
+
+Make an empty report, to which text, graphs, tables and analyses can be added.
+
+Give it a name, such as r = report("Penguins"). Then r.add(...) adds to it, and r.save("penguins.md") saves it.
+
+| Setting | Meaning |
+| --- | --- |
+| `title` | The title of the report. |
 
 ### formula
 

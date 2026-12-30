@@ -16,7 +16,7 @@ let current = null;          // variable of the table on show
 let told = new Set();        // the tables whose notes have been shown
 let view = {};               // per table: chosen columns, cell, scroll, pages, widths
 let panel = "column", panelKey = "", busy = 0;
-let looking = "data";        // what the middle of the window shows: "data" or "graph"
+let looking = "data";        // what the middle of the window shows: "data", "graph" or the name of an analysis
 
 function h(tag, props = {}, ...children) {
   const e = document.createElement(tag);
@@ -103,6 +103,8 @@ const chosen = () => atData() && v().columns.length > 0;
 const TOOLS = [
   ["File", ["Open", "open"], ["New table", newTable], ["Save", "save", here], ["Rename", "rename", here]],
   ["Show", ["Data table", () => look("data"), () => true, () => looking === "data"], ["GraphIt", () => look("graph"), here, () => looking === "graph"],
+    ["One variable", () => look("one_variable_analysis"), here, () => looking === "one_variable_analysis"],
+    ["Two variables", () => look("two_variable_analysis"), here, () => looking === "two_variable_analysis"],
     ["LLM", () => toggleLLM(), () => true, () => llmOpen]],
   ["Edit", ["Undo", () => command("undo"), () => table()?.can_undo], ["Redo", () => command("redo"), () => table()?.can_redo],
     ["Copy", () => copy(), atData], ["Paste", pasteButton, atData], ["Clear", clearCells, atData]],
@@ -894,16 +896,17 @@ function output(text) { $("output").textContent = text; $("output").scrollTop = 
 function run() {
   const script = $("commands").value;
   if (!script.trim()) return;
-  let made = null;   // the last graph that a line was the value of
+  let made = null, analyzed = null;   // the last graph or analysis that a line was the value of
   return attempt(async () => {
     $("run").disabled = true;
     try {
-      const { output: text, error, graph } = await api("run", { script });
+      const { output: text, error, graph, analysis } = await api("run", { script });
       output([text, error && "Error: " + error].filter(Boolean).join("\n") || "Done.");
-      made = graph;
+      made = graph; analyzed = analysis;
     } finally { $("run").disabled = false; }
     await refresh();
     if (made && state.tables.some(t => t.variable === made.table)) openGraph(made.table, made.settings);
+    if (analyzed && state.tables.some(t => t.variable === analyzed.table)) openAnalysis(analyzed);
   });
 }
 
@@ -922,18 +925,20 @@ function draw() {
   if (!t) looking = "data";
   $("grid").hidden = $("panel").hidden = looking !== "data";
   $("graphit").hidden = looking !== "graph";
-  document.querySelector("footer").classList.toggle("short", looking === "graph");
+  $("analysis").hidden = !isAnalysis(looking);
+  document.querySelector("footer").classList.toggle("short", looking !== "data");
   document.title = t ? `${t.name} - Fly` : "Fly";
   drawTools(); drawTables(); drawCounts(); drawPanel();
   if ($("script").textContent !== state.script) { $("script").textContent = state.script; $("script").scrollTop = 1e9; }
   later();
   if (looking === "graph") drawGraphIt();
+  if (isAnalysis(looking)) drawAnalysis();
 }
 
 /* Other programs can change the same tables through the API, so look for news. */
 const polling = setInterval(() => { if (catalogue && !busy && !editor && !document.hidden) refresh(true).catch(() => {}); }, 2000);
 
-/* Begin once graph.js and llm.js are here too, because drawing uses them. */
+/* Begin once the other scripts are here too, because drawing uses them. */
 addEventListener("DOMContentLoaded", async () => {
   try { catalogue = await api("commands"); await refresh(); if (!table()) draw(); }
   catch (e) { say(e.message); }

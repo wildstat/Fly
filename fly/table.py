@@ -829,6 +829,39 @@ class Table:
             "statistic": statistic, "stacked": stacked, "bin_width": bin_width, "title": title, "x_title": x_title, "y_title": y_title,
             "width": _whole(width, "The width", *SIZES), "height": _whole(height, "The height", *SIZES)})
 
+    # ------------------------------------------------------------ analyses
+
+    @command("Analyses", kind="query")
+    def one_variable_analysis(self, columns, test_mean=None):
+        """Describe one column at a time, with graphs, statistics and 95% intervals.
+
+        What is done depends on what a column is treated as. A continuous column gets a histogram, a box plot, statistics
+        and quantiles. An ordinal or nominal column gets bars, counts and percents. The result is a report.
+
+        columns: The column, or a list of columns. Each is analyzed on its own.
+        test_mean: A number to compare the mean of each continuous column with, by a t test. Left out, there is no test.
+        """
+        from .analysis import one_variable
+        return one_variable(self, _names(columns), test_mean)
+
+    @command("Analyses", kind="query")
+    def two_variable_analysis(self, y, x, equal_variances=False):
+        """Describe how one column depends on another, with a graph, tests and 95% intervals.
+
+        What is done depends on what the columns are treated as:
+        continuous y and continuous x: a line of fit;
+        continuous y and groups x: a comparison of the means of the groups;
+        groups y and groups x: counts, percents and a test of independence;
+        two groups y and continuous x: logistic regression.
+        The result is a report.
+
+        y: The column to explain, or a list of columns.
+        x: The column that may explain it, or a list of columns. Every y is analyzed with every x.
+        equal_variances: Whether groups are taken to vary equally around their means. If not, Welch's tests are used.
+        """
+        from .analysis import two_variables
+        return two_variables(self, _names(y, "y"), _names(x, "x"), bool(equal_variances))
+
     # ------------------------------------------------------------ new tables
 
     def _parts(self, columns, rows):

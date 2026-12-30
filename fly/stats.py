@@ -4,6 +4,7 @@ import math
 
 import numpy as np
 
+from .distributions import t_quantile
 from .errors import StatError
 
 
@@ -56,52 +57,6 @@ def grouped(statistic, data, missing, codes, n_groups, type="number", name="the 
     sorted_data, sorted_codes = data[keep][by], codes[keep][by]
     edges = np.searchsorted(sorted_codes, np.arange(n_groups + 1))
     return [compute(statistic, sorted_data[edges[g]:edges[g + 1]], type, name) for g in range(n_groups)]
-
-
-# ---------------------------------------------------------------- the t distribution
-
-def _beta_fraction(a, b, x):
-    """The continued fraction for the incomplete beta function (Lentz's method)."""
-    tiny = 1e-300
-    c, d = 1.0, 1 / max(1 - (a + b) * x / (a + 1), tiny)
-    out = d
-    for m in range(1, 500):
-        for top in (m * (b - m) * x / ((a + 2 * m - 1) * (a + 2 * m)),
-                    -(a + m) * (a + b + m) * x / ((a + 2 * m) * (a + 2 * m + 1))):
-            d = 1 + top * d
-            d = 1 / (d if abs(d) > tiny else tiny)
-            c = 1 + top / c
-            c = c if abs(c) > tiny else tiny
-            out *= c * d
-        if abs(c * d - 1) < 1e-15:
-            break
-    return out
-
-
-def t_probability(t, df):
-    """The chance that a value from the t distribution is at most t."""
-    a, b, x = df / 2, 0.5, df / (df + t * t)
-    if x == 1:  # t is 0, or too small to tell from it
-        return 0.5
-    front = math.exp(math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b) + a * math.log(x) + b * math.log1p(-x))
-    if x < (a + 1) / (a + b + 2):
-        tail = front * _beta_fraction(a, b, x) / a
-    else:
-        tail = 1 - front * _beta_fraction(b, a, 1 - x) / b
-    return 1 - tail / 2 if t > 0 else tail / 2
-
-
-def t_quantile(p, df):
-    """The value that the t distribution is at most with chance p."""
-    if p < 0.5:
-        return -t_quantile(1 - p, df)
-    low, high = 0.0, 1.0
-    while t_probability(high, df) < p:
-        high *= 2
-    for _ in range(100):
-        middle = (low + high) / 2
-        low, high = (middle, high) if t_probability(middle, df) < p else (low, middle)
-    return (low + high) / 2
 
 
 # ---------------------------------------------------------------- lines through points

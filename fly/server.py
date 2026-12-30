@@ -22,13 +22,15 @@ from . import values as v
 from .commands import COMMANDS, bind
 from .errors import StatError, suggest
 from .graph import GRAPH_COMMANDS, GRAPH_TYPES, STATISTICS, Drawing, Graph
-from .llm import ASK_FIRST, CONNECT_WITH, SHARE, Conversation, graph_for_window, provider_called
+from .llm import ASK_FIRST, CONNECT_WITH, SHARE, Conversation, analysis_for_window, graph_for_window, provider_called
+from .report import REPORT_COMMANDS, Report
 from .settings import read_settings, write_setting
 from .table import Table
 
 GUI = Path(__file__).parent / "gui"
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/graph.js": ("graph.js", "text/javascript"),
+          "/analysis.js": ("analysis.js", "text/javascript"),
           "/llm.js": ("llm.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
 SAMPLE = str(Path(__file__).parent / "sample")
@@ -50,6 +52,8 @@ def plain(value):
             "rows": rows_of(value, 0, value.row_count)}
     if isinstance(value, Graph):
         return value.describe()
+    if isinstance(value, Report):
+        return plain(value.describe())
     if isinstance(value, dict):
         return {str(k) if k is not None else "": plain(x) for k, x in value.items()}
     if isinstance(value, (list, tuple)):
@@ -78,6 +82,7 @@ def catalogue():
     return {"version": __version__,
             "commands": [plain(c.describe()) for c in COMMANDS.values()],
             "graph_commands": [plain(c.describe()) for c in GRAPH_COMMANDS.values()],
+            "report_commands": [plain(c.describe()) for c in REPORT_COMMANDS.values()],
             "graph_types": [{"name": k, "description": d} for k, d in GRAPH_TYPES.items()], "graph_statistics": list(STATISTICS),
             "functions": [plain(c.describe()) for _, c in language.BUILTINS.values()],
             "formula_functions": [{"name": f.name, "signature": f.signature, "group": f.group,
@@ -214,11 +219,13 @@ class Session:
             case ["tables", name, "save_graph"]:
                 body = dict(body)
                 path, replace = body.pop("path", None), body.pop("replace", True)
-                graph = self.find(name).graph(**body)
-                if not replace and isinstance(path, str) and os.path.exists(os.path.expanduser(path)):
-                    return {"saved": False}
-                graph.save(path)
-                return {"saved": True}
+                return save_unless_there(self.find(name).graph(**body), path, replace)
+            case ["tables", name, "draw_report"]:
+                report = self.analysis(name, body, "dark")
+                return plain({"html": report.html(bool(body.get("dark"))), "code": report.code,
+                              "graphs": [self.without_look(p.graph) if p.in_window else None for p in report.pictures]})
+            case ["tables", name, "save_report"]:
+                return save_unless_there(self.analysis(name, body, "path", "replace"), body.get("path"), body.get("replace", True))
             case ["tables", name, command]:
                 t = self.find(name)
                 if command not in COMMANDS:
@@ -227,6 +234,21 @@ class Session:
                     body = {**body, "other": self.find(body["other"])}
                 return {"result": plain(getattr(t, command)(**body))}
         raise Problem(404, "There is nothing at this address.")
+
+    @staticmethod
+    def without_look(graph):
+        """The settings of a graph in a report, without its size and title, for opening it in GraphIt."""
+        return {k: x for k, x in graph_for_window(graph)["settings"].items() if k not in ("title", "width", "height")}
+
+    def analysis(self, name, body, *more):
+        """The report of the analysis that a request describes: {"analysis": "one_variable_analysis", "settings": {...}}."""
+        for k in body:
+            if k not in ("analysis", "settings", *more):
+                raise Problem(400, f'There is no setting called "{k}" here.{suggest(k, ("analysis", "settings", *more))}')
+        analyses = [c.name for c in COMMANDS.values() if c.group == "Analyses"]
+        if body.get("analysis") not in analyses or not isinstance(body.get("settings"), dict):
+            raise Problem(400, f"Send the analysis, which is {' or '.join(analyses)}, and its settings.")
+        return getattr(self.find(name), body["analysis"])(**body["settings"])
 
     @staticmethod
     def draw_graph(table, body):
@@ -266,13 +288,15 @@ class Session:
 
     def echo(self, value):
         if isinstance(value, Graph):
-            self.graph = graph_for_window(value)
+            self.graph, self.shown_analysis = graph_for_window(value), None
+        if isinstance(value, Report) and value.analysis:
+            self.graph, self.shown_analysis = None, analysis_for_window(value)
         if not (isinstance(value, Table) and value.workspace):  # open tables can be looked at already
             self.output.append(language.show(value))
 
     def run(self, script, echo):
         self.output.clear()
-        self.graph = None
+        self.graph = self.shown_analysis = None
         self.interpreter.cancelled = False
         error, line = None, None
         try:
@@ -281,7 +305,16 @@ class Session:
             error = "Stopped."
         except StatError as e:
             error, line = str(e), getattr(e, "line", None)
-        return {"output": "\n".join(self.output), "error": error, "line": line, **({"graph": self.graph} if self.graph else {})}
+        return {"output": "\n".join(self.output), "error": error, "line": line, **({"graph": self.graph} if self.graph else {}),
+                **({"analysis": self.shown_analysis} if self.shown_analysis else {})}
+
+
+def save_unless_there(item, path, replace):
+    """Save a graph or report, but leave a file that is already there alone unless it may be replaced."""
+    if not replace and isinstance(path, str) and os.path.exists(os.path.expanduser(path)):
+        return {"saved": False}
+    item.save(path)
+    return {"saved": True}
 
 
 def number(query, name, usual):
