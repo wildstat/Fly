@@ -760,3 +760,31 @@ def test_columns_can_not_be_dragged(page, graphit):
     for name in os.listdir(gui):
         text = open(os.path.join(gui, name), encoding="utf-8").read()
         assert not re.search(r"draggable|dragstart|dragover|dragenter|dataTransfer|[\"']drop[\"']", text), name
+
+
+def test_quit_closes_the_page(page, penguins, server):
+    penguins.sort_rows("year")
+    # A new tab with nothing before it, which is how Fly opens. A script may not close other tabs
+    blank = page.context.new_page()
+    with page.context.expect_page(timeout=5000) as opened:
+        blank.evaluate("address => { window.open(address, '_blank', 'noopener') }", f"http://127.0.0.1:{server.server_address[1]}/#test-token")
+    page = opened.value
+    problems = []
+    page.on("pageerror", lambda e: problems.append(str(e)))
+    expect(cell(page, 1, 0)).to_be_visible()
+    press(page, "Quit", "#toolbar")
+    expect(page.locator("#message")).to_contain_text("not saved: penguins")
+    with page.expect_event("close"):
+        page.get_by_role("button", name="Quit without saving").click()
+    assert problems == []
+
+
+def test_quit_says_so_when_the_browser_keeps_the_page(page, server):
+    address = f"http://127.0.0.1:{server.server_address[1]}/"
+    page.goto(address + "style.css")
+    page.goto(address)
+    press(page, "Quit", "#toolbar")
+    expect(page.locator("#has-quit")).to_contain_text("You can close this page.")
+    expect(page.locator("#toolbar")).to_be_hidden()
+    page.keyboard.press(f"{COMMAND}+z")
+    expect(page.locator("#message")).to_be_hidden()

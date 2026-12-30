@@ -151,13 +151,20 @@ function open(path, decimal_mark = "auto") {
 
 async function quit() {
   await refresh().catch(() => {});
-  const stop = async () => { try { await api("quit", {}); } catch { /* already gone */ } say("Fly has quit. You can close this window.", true); clearInterval(polling); };
+  const stop = async () => {
+    try { await api("quit", {}); } catch { /* already gone */ }
+    clearInterval(polling);
+    addEventListener("keydown", e => e.stopImmediatePropagation(), true);
+    for (const part of document.body.children) part.hidden = true;
+    document.body.append(h("div", { id: "has-quit", role: "status" }, h("h1", {}, "Fly has quit"), h("p", {}, "You can close this page.")));
+    window.close();  // a browser refuses if other pages were visited in this tab, and then the message stays
+  };
   const unsaved = state.tables.filter(t => t.unsaved);
   if (!unsaved.length) return stop();
   say(`These tables have changes that are not saved: ${unsaved.map(t => t.name).join(", ")}.`, false, h("button", { onclick: stop }, "Quit without saving"));
 }
 
-async function close(t) {
+async function closeTable(t) {
   await attempt(refresh);
   t = state.tables.find(x => x.variable === t.variable);
   if (!t) return;
@@ -169,7 +176,7 @@ async function close(t) {
 function drawTables() {
   $("tables").replaceChildren(...state.tables.map(t => h("span", {},
     h("button", { type: "button", pressed: t.variable === current, onclick: () => show(t.variable) }, t.name + (t.unsaved ? " (not saved)" : "")),
-    h("button", { type: "button", "aria-label": `Close ${t.name}`, title: `Close ${t.name}`, onclick: () => close(t) }, "×"))));
+    h("button", { type: "button", "aria-label": `Close ${t.name}`, title: `Close ${t.name}`, onclick: () => closeTable(t) }, "×"))));
 }
 
 // ------------------------------------------------------------ choosing rows

@@ -60,6 +60,12 @@ Everything is on screen. There are no menus.
 | Command+Z, Command+Shift+Z | Undo, redo |
 | Command+A | Select all rows |
 
+## Quitting
+
+**Quit** stops Fly and closes its page. If tables have changes that are not saved, Fly names them first, and quits only when you
+press **Quit without saving**. A browser may refuse to close a page if you visited other pages in the same tab. Then the page
+says that Fly has quit, and you can close it yourself.
+
 ## Files
 
 | Ending | Opens | Saves | Keeps |
