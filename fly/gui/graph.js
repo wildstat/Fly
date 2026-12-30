@@ -1,31 +1,35 @@
 "use strict";
-/* GraphIt. The columns are on the left, with one button for each way a graph can use them. The buttons are the
-   same whatever is chosen, and the graph changes only when one is pressed. Fly draws the picture; this file only
+/* GraphIt. The columns are on the left, with one button for each way a graph can use them. X and Y can hold several
+   columns, and the other places one. The buttons are the same whatever is chosen, and the graph changes only when one is pressed. Fly draws the picture; this file only
    shows it, finds what is under the pointer, and turns clicks into select_rows commands. */
 
-const PLACES = [["x", "X"], ["y", "Y"], ["color", "Color"], ["panels_across", "Panels across"], ["panels_down", "Panels down"]];
-const EMPTY = { x: null, y: null, color: null, panels_across: null, panels_down: null, graph_type: "auto", statistic: "mean",
+const PLACES = [["x", "X"], ["y", "Y"], ["overlay", "Overlay"], ["color", "Color"], ["panels_across", "Panels across"], ["panels_down", "Panels down"]];
+const EMPTY = { x: [], y: [], overlay: null, color: null, panels_across: null, panels_down: null, separate: false, graph_type: "auto", statistic: "mean",
   stacked: false, bin_width: "auto", title: null, x_title: null, y_title: null };
 const words = x => (x[0].toUpperCase() + x.slice(1)).replaceAll("_", " ");
 const darkMode = matchMedia("(prefers-color-scheme: dark)");
 
-let shown = null, shownKey = "", asked = 0, columnsKey = "", wrongKey = "", savePath = {};
+let shown = null, shownKey = "", asked = 0, columnsKey = "", wrongKey = "", savePath = {}, changing = null;   // changing: the last change, which may still be on its way
 
 const graph = () => v().graph ??= { ...EMPTY };
 
 /* Only the settings that differ from the usual ones, so that the code stays short. */
-const given = g => Object.fromEntries(Object.entries(g).filter(([k, x]) => x !== EMPTY[k]));
+const given = g => Object.fromEntries(Object.entries(g).map(([k, x]) => [k, Array.isArray(x) && x.length === 1 ? x[0] : x])
+  .filter(([k, x]) => x !== EMPTY[k] && x?.length !== 0));
+const list = x => x == null ? [] : [x].flat();
 
 function openGraph(variable, settings) {
   current = variable;
   const { width, height, ...rest } = settings;   // the window decides the size itself
-  v().graph = { ...EMPTY, ...rest };
+  v().graph = { ...EMPTY, ...rest, x: list(rest.x), y: list(rest.y) };
   look("graph");
 }
 
 function drawGraphIt() {
   const t = table(), g = graph();
-  for (const [k] of PLACES) if (g[k] !== null && !column(g[k])) g[k] = null;   // the column was deleted or renamed
+  for (const [k] of PLACES) {   // a column may have been deleted or renamed
+    if (!list(g[k]).every(column)) g[k] = Array.isArray(g[k]) ? g[k].filter(column) : null;
+  }
   drawColumns(t, g);
   drawSettings(g);
   const path = savePath[current] ??= `${savedIn ?? state.folder}/${t.name.replace(/[/\\:]/g, "-")} graph.svg`;
@@ -51,18 +55,26 @@ function drawColumns(t, g) {
         MEASURES.map(m => h("td", {}, h("button", { type: "button", className: "put treat", "data-measure": m, pressed: c.measure === m, "aria-label": `Treat ${c.name} as ${m}`,
           onclick: () => command("set_column", { column: c.name, measure: m }) }))))));
   }
-  for (const b of box.querySelectorAll("button[data-place]")) b.setAttribute("aria-pressed", (g[b.dataset.place] ?? "") === b.dataset.name);
+  for (const b of box.querySelectorAll("button[data-place]")) {
+    const chosen = list(g[b.dataset.place]);
+    b.setAttribute("aria-pressed", b.dataset.name ? chosen.includes(b.dataset.name) : !chosen.length);
+  }
 }
 
+/* Pressing a button puts a column on a place, and pressing it again takes the column off. */
 function assign(place, name) {
-  const g = graph(), changes = { [place]: name }, other = { x: "y", y: "x" }[place];
-  if (other) { changes.bin_width = "auto"; changes[`${place}_title`] = null; }   // these belonged to the old column
-  if (name !== null && other && g[other] === name) changes[other] = null;   // a column can't be on both axes
+  const g = graph(), other = { x: "y", y: "x" }[place];
+  if (!other) return change({ [place]: g[place] === name ? null : name });
+  const changes = { bin_width: "auto", [`${place}_title`]: null };   // these belonged to the old columns
+  changes[place] = name === null ? [] : g[place].includes(name) ? g[place].filter(x => x !== name) : [...g[place], name];
+  if (g[other].includes(name)) changes[other] = g[other].filter(x => x !== name);   // a column can't be on both axes
   return change(changes);
 }
 
 /* Change some settings. If Fly can't draw the result, say why and go back. */
-async function change(changes) {
+function change(changes) { return changing = makeChange(changes); }
+
+async function makeChange(changes) {
   const w = v(), before = graph();
   w.graph = { ...before, ...changes };
   drawColumns(table(), w.graph);
@@ -75,11 +87,13 @@ async function change(changes) {
 // ------------------------------------------------------------ the settings above the graph
 
 function drawSettings(g) {
-  const box = $("graph-settings"), drawn = !!shown && shown.of === current && (g.x || g.y);
+  const box = $("graph-settings"), drawn = !!shown && shown.of === current && g.x.length + g.y.length > 0;
   if (!box.children.length) {
     const button = (group, value, label, press) => h("button", { type: "button", "data-group": group, "data-value": value, onclick: press }, label);
-    const pick = (group, value, label) => button(group, value, label, e => {
-      const why = e.currentTarget.dataset.why;
+    const pick = (group, value, label) => button(group, value, label, async e => {
+      const pressed = e.currentTarget;
+      await changing;   // whether this button suits the graph depends on what was pressed just before it
+      const why = pressed.dataset.why;
       return why ? say(why) : change({ [group]: value === "true" ? true : value === "false" ? false : value });
     });
     const title = (key, label) => h("input", { id: `graph-${key}`, "aria-label": label, placeholder: label, onchange: e => change({ [key]: e.target.value.trim() || null }) });
@@ -87,19 +101,22 @@ function drawSettings(g) {
     box.append(
       row("Type of graph", pick("graph_type", "auto", "Automatic"), catalogue.graph_types.map(t => pick("graph_type", t.name, words(t.name)))),
       h("div", { className: "rows" },
+        row("Several columns on X or Y", pick("separate", "false", "One graph"), pick("separate", "true", "A graph for each")),
         row("Lines and bars show the", catalogue.graph_statistics.map(s => pick("statistic", s, s))),
-        row("Colors of bars", pick("stacked", "false", "Side by side"), pick("stacked", "true", "Stacked")),
+        row("Groups of bars", pick("stacked", "false", "Side by side"), pick("stacked", "true", "Stacked")),
         row("Histogram bars", button("bins", "narrower", "Narrower", e => bins(e, -1)), button("bins", "wider", "Wider", e => bins(e, 1)), pick("bin_width", "auto", "Automatic"))),
       row("Titles", title("title", "Title of the graph"), title("x_title", "Title of X"), title("y_title", "Title of Y"),
         button("whole", "swap", "Swap X and Y", () => change({ x: graph().y, y: graph().x, x_title: graph().y_title, y_title: graph().x_title })),
         button("whole", "over", "Start over", () => change({ ...EMPTY }))));
   }
   const why = {
+    separate: () => "",
     graph_type: x => x === "auto" ? "" : drawn ? shown.problems[x] : "Put a column on X or Y first.",
     statistic: () => drawn && shown.uses_statistic ? "" : "Only a line, or bars of a continuous column, show a statistic.",
     stacked: x => x === "false" || drawn && shown.stackable ? "" : "Only bars that show counts or sums can be stacked.",
-    bins: () => drawn && shown.bin_width ? "" : "Only a histogram has bars whose width can change.",
-    bin_width: () => drawn && shown.bin_width ? "" : "Only a histogram has bars whose width can change.",
+    bins: () => !drawn || !shown.histogram ? "Only a histogram has bars whose width can change." : shown.bin_width ? "" :
+      "Each of these histograms has a bar width of its own. Take the others off to change one.",
+    bin_width: () => drawn && shown.histogram ? "" : "Only a histogram has bars whose width can change.",
   };
   for (const b of box.querySelectorAll("button")) {
     const { group, value } = b.dataset;
@@ -107,7 +124,7 @@ function drawSettings(g) {
     b.dataset.why = why[group](value);
     b.classList.toggle("unsuited", !!b.dataset.why);
     b.title = b.dataset.why || (group === "graph_type" ? catalogue.graph_types.find(t => t.name === value)?.description ?? "The type that suits the columns" : "");
-    b.classList.toggle("now", group === "graph_type" && g.graph_type === "auto" && !!drawn && shown.graph_type === value);
+    b.classList.toggle("now", group === "graph_type" && g.graph_type === "auto" && !!drawn && shown.graph_type.split(", ").includes(value));
     if (group !== "bins") b.setAttribute("aria-pressed", String(g[group]) === value);
   }
   for (const k of ["title", "x_title", "y_title"]) if (document.activeElement !== $(`graph-${k}`)) $(`graph-${k}`).value = g[k] ?? "";
@@ -135,7 +152,7 @@ async function updatePicture(strict = false) {
   const key = JSON.stringify([current, t.version, settings]);
   if (key === shownKey || !strict && key === wrongKey) return;
   const turn = ++asked;
-  if (!g.x && !g.y) {
+  if (!g.x.length && !g.y.length) {
     shown = null; shownKey = key;
     $("graph-picture").replaceChildren(h("p", { className: "start" }, "Press X or Y beside a column on the left to start a graph."));
     $("graph-facts").replaceChildren(); $("graph-code").value = "";
@@ -201,7 +218,7 @@ function tip(lines, e) {
 
 async function rowTip(row, e) {
   lastRow = row;
-  const t = table(), g = graph(), used = [...new Set(PLACES.map(([k]) => g[k]).filter(Boolean))];
+  const t = table(), g = graph(), used = [...new Set(PLACES.flatMap(([k]) => list(g[k])))];
   let cells;
   try { cells = (await api(at(t, `rows?start=${row}&count=1`))).rows[0]; } catch { return; }
   if (lastRow !== row || !cells) return;
@@ -248,12 +265,18 @@ function stopDrag() { drag = null; $("graph-box").hidden = true; }
 
 const selectRows = (rows, e) => command("select_rows", { rows, ...((e.shiftKey || e.metaKey || e.ctrlKey) && { mode: "add" }) });
 
-/* The condition for the rows inside a box drawn on the graph. An empty one means every row. */
+/* The condition for the rows inside a box drawn on the graph. An empty one means every row. When the axes show
+   several columns, a row is inside if any of its points is. */
 function inBox({ x, y, x2, y2, frame: f }) {
-  const parts = [part(shown.axes.x, (Math.min(x, x2) - f.left) / f.width, (Math.max(x, x2) - f.left) / f.width, f.width),
-    part(shown.axes.y, (Math.min(y, y2) - f.top) / f.height, (Math.max(y, y2) - f.top) / f.height, f.height), f.rows];
-  const said = parts.filter(Boolean);
-  return parts.includes(false) ? "none" : said.join(" and ") || "included";
+  const found = new Set();
+  for (const pair of f.pairs) {
+    const parts = [part(pair.x, (Math.min(x, x2) - f.left) / f.width, (Math.max(x, x2) - f.left) / f.width, f.width),
+      part(pair.y, (Math.min(y, y2) - f.top) / f.height, (Math.max(y, y2) - f.top) / f.height, f.height)];
+    if (!parts.includes(false)) found.add(parts.filter(Boolean).join(" and "));
+  }
+  if (!found.size) return "none";
+  const any = found.has("") ? "" : found.size === 1 ? [...found][0] : `(${[...found].map(p => `(${p})`).join(" or ")})`;
+  return [any, f.rows].filter(Boolean).join(" and ") || "included";
 }
 
 /* The condition for part of one axis, from 0 to 1. Empty if the axis doesn't narrow the rows, and false if nothing is there. */

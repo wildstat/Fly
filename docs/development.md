@@ -52,7 +52,7 @@ Rules for GraphIt:
 - Columns are chosen with buttons outside the graph. They are never dragged.
 - The graph changes only when a button is pressed. Pointing at a choice shows nothing of its result.
 - The buttons are the same whatever is chosen. None appears, disappears or is switched off.
-- A graph has one type at a time.
+- A graph has one type at a time. Separate graphs are independent: their axes are never linked.
 
 Ask the project owner before changing any of these, or before adding a charting library. `tests/test_window.py` checks them.
 

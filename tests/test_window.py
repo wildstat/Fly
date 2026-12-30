@@ -555,6 +555,9 @@ def test_making_a_graph(page, graphit):
     code(page, 'penguins.graph("bill_length_mm", y: "body_mass_g", color: "species")')
     expect(page.locator("#graph-facts")).to_contain_text("2 rows are left out")
     press(page, "Line of fit", "#graph-settings")
+    expect(page.locator("#graph-facts")).to_contain_text("different colors")  # one line, through points of every color
+    put(page, "Color", "species")  # pressing again takes the column off
+    put(page, "Overlay", "species")
     expect(page.locator("#graph-facts")).to_contain_text("Adelie: body_mass_g = ")
     put(page, "Panels across", "island")
     until(page, "shown?.frames.length === 3")
@@ -562,12 +565,46 @@ def test_making_a_graph(page, graphit):
     page.keyboard.press("Enter")
     expect(page.locator("#graph-picture")).to_contain_text("Mass")
     press(page, "Swap X and Y", "#graph-settings")
-    code(page, 'penguins.graph("body_mass_g", y: "bill_length_mm", color: "species", panels_across: "island", graph_type: "line_of_fit", title: "Mass")')
+    code(page, 'penguins.graph("body_mass_g", y: "bill_length_mm", overlay: "species", panels_across: "island", graph_type: "line_of_fit", title: "Mass")')
     put(page, "Y", "body_mass_g")  # a column moves from one axis to the other
-    code(page, 'penguins.graph(y: "body_mass_g", color: "species", panels_across: "island", title: "Mass")')
+    code(page, 'penguins.graph(y: ["bill_length_mm", "body_mass_g"], overlay: "species", panels_across: "island", title: "Mass")')
     press(page, "Start over", "#graph-settings")
     expect(page.locator("#graph-picture .start")).to_be_visible()
     assert graphit.log == [graphit.log[0]]  # looking at graphs is not recorded
+
+
+def test_several_columns(page, graphit):
+    put(page, "X", "body_mass_g")
+    put(page, "Y", "bill_length_mm")
+    put(page, "Y", "bill_depth_mm")
+    code(page, 'penguins.graph("body_mass_g", y: ["bill_length_mm", "bill_depth_mm"])')
+    expect(page.locator('#graph-columns [data-place="y"][aria-pressed=true]')).to_have_count(2)
+    until(page, "shown.frames.length === 1 && shown.spots.row.length === 684")
+    # a box low on the graph holds only points of bill_depth_mm, and selects their rows
+    page.mouse.move(*in_panel(page, -.004, .6))
+    page.mouse.move(*in_panel(page, .01, .6))
+    page.mouse.down()
+    page.mouse.move(*in_panel(page, .3, .99), steps=3)
+    page.mouse.up()
+    logged(page, "bill_depth_mm >= ")
+    low, high = page.evaluate("(({low, high}) => [low, high])(shown.frames[0].pairs[0].x)")
+    masses = graphit.column_values("body_mass_g", graphit.selected_rows)
+    assert masses and max(masses) <= low + .31 * (high - low)
+    put(page, "Y", "species")  # groups can't share an axis with amounts, so it goes back
+    expect(page.locator("#message")).to_contain_text("can't share the y axis")
+    code(page, 'penguins.graph("body_mass_g", y: ["bill_length_mm", "bill_depth_mm"])')
+    press(page, "A graph for each", "#graph-settings")
+    until(page, "shown.frames.length === 2")
+    put(page, "Y", "species")
+    until(page, "shown.frames.length === 3")
+    code(page, 'penguins.graph("body_mass_g", y: ["bill_length_mm", "bill_depth_mm", "species"], separate: true)')
+    put(page, "Y", "bill_length_mm")
+    until(page, "shown.frames.length === 2")
+    put(page, "Y", "nothing")
+    code(page, 'penguins.graph("body_mass_g", separate: true)')
+    put(page, "X", "bill_depth_mm")
+    press(page, "Wider", "#graph-settings")
+    expect(page.locator("#message")).to_contain_text("a bar width of its own")
 
 
 def test_settings_of_graphs(page, graphit):
@@ -657,10 +694,10 @@ def test_saving_a_graph(page, graphit, tmp_path):
 
 
 def test_a_graph_from_a_command_opens_in_graphit(page, penguins):
-    page.fill("#commands", 'penguins.graph("species", color: "sex")')
+    page.fill("#commands", 'penguins.graph(["year", "species"], color: "sex", separate: true)')
     press(page, "Run")
-    code(page, 'penguins.graph("species", color: "sex")')
-    expect(page.locator("#output")).to_contain_text("Graph of penguins: bars")
+    code(page, 'penguins.graph(["year", "species"], color: "sex", separate: true)')
+    expect(page.locator("#output")).to_contain_text("Graph of penguins: histogram, bars")
     press(page, "Rename", "#toolbar")  # a button with settings goes back to the table
     expect(page.locator("#panel")).to_be_visible()
 
@@ -672,8 +709,9 @@ CONTROLS = """[...document.querySelectorAll("#graph-columns button, #graph-setti
 def test_the_controls_never_change(page, graphit):
     before = page.evaluate(CONTROLS)
     assert len(before) > 60 and all(b.endswith("false,true") for b in before)
-    for place, name in [("X", "species"), ("Y", "body_mass_g"), ("Color", "sex"), ("Panels across", "island"), ("Panels down", "year"), ("X", "nothing"),
-                        ("Y", "nothing"), ("X", "flipper_length_mm"), ("Y", "body_mass_g"), ("Color", "nothing"), ("Panels down", "nothing")]:
+    for place, name in [("X", "species"), ("Y", "body_mass_g"), ("Overlay", "sex"), ("Color", "sex"), ("Panels across", "island"), ("Panels down", "year"), ("X", "nothing"),
+                        ("Y", "nothing"), ("X", "flipper_length_mm"), ("Y", "body_mass_g"), ("Color", "nothing"), ("Panels down", "nothing"),
+                        ("Y", "bill_length_mm"), ("Overlay", "species"), ("Y", "body_mass_g"), ("Overlay", "nothing")]:
         put(page, place, name)
         until(page, "shownKey && !busy")
         assert page.evaluate(CONTROLS) == before

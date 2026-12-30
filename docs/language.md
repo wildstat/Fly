@@ -97,7 +97,7 @@ a number of days.
 
 ```fly
 penguins = open("penguins.csv")
-g = penguins.graph("bill_length_mm", y: "body_mass_g", color: "species", graph_type: "line_of_fit")
+g = penguins.graph("bill_length_mm", y: "body_mass_g", overlay: "species", graph_type: "line_of_fit")
 g.save("mass.svg")
 ```
 

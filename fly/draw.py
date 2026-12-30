@@ -31,6 +31,10 @@ SHAPES = [None,
            (-.6, 0)]]
 
 
+# And its own dashes, for lines whose color shows something else. None is a line without breaks.
+DASHES = [None, "7 4", "2 3", "10 3 2 3", "14 5", "5 2 1 2 1 2", "1 5", "16 3 4 3"]
+
+
 def blend(stops, share):
     """The color part of the way along some colors, from 0 to 1."""
     at = min(max(share, 0), 1) * (len(stops) - 1)

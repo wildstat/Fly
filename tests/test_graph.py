@@ -90,21 +90,23 @@ def test_date_ticks(first, last, texts):
 @pytest.mark.parametrize("settings, type", [
     ({"x": "body_mass_g"}, "histogram"), ({"y": "species"}, "bars"), ({"x": "bill_length_mm", "y": "body_mass_g"}, "points"),
     ({"x": "species", "y": "body_mass_g"}, "box_plot"), ({"x": "body_mass_g", "y": "species"}, "box_plot"), ({"x": "species", "y": "island"}, "heatmap"),
-    ({"x": "species", "y": "island", "color": "sex"}, "points"), ({"x": "body_mass_g", "color": "year"}, "points")])
+    ({"x": "species", "y": "island", "color": "sex"}, "points"), ({"x": "body_mass_g", "color": "year"}, "histogram"),
+    ({"x": ["bill_length_mm", "bill_depth_mm"]}, "histogram"), ({"x": "species", "y": ["bill_length_mm", "bill_depth_mm"]}, "box_plot"),
+    ({"x": ["species", "body_mass_g"], "separate": True}, "bars, histogram")])
 def test_the_type_suits_the_columns(penguins, settings, type):
     assert penguins.graph(**settings).type == type
 
 
 @pytest.mark.parametrize("settings, message", [
     ({}, "Choose a column for x or y"), ({"x": "bil_length_mm"}, 'Did you mean "bill_length_mm"'), ({"x": "year", "y": "year"}, "different columns"),
-    ({"x": ["year"]}, "name of one column"), ({"x": "year", "graph_type": "pie"}, "Choose one of"), ({"x": "species", "graph_type": "histogram"}, "A histogram needs"),
+    ({"x": [5]}, "name of a column"), ({"color": ["year"], "x": "year"}, "name of one column"), ({"x": "year", "graph_type": "pie"}, "Choose one of"), ({"x": "species", "graph_type": "histogram"}, "A histogram needs"),
     ({"x": "species", "y": "year", "graph_type": "bars", "statistic": "mode"}, "Choose one of"), ({"x": "species", "y": "year", "graph_type": "bars", "stacked": True}, "Only counts and sums"),
-    ({"x": "year", "bin_width": 0}, "above 0"), ({"x": "year", "width": 10}, "from 200 to 4000"), ({"x": "species", "color": "year"}, None),
-    ({"x": "species", "y": "island", "color": "sex", "graph_type": "heatmap"}, "take the color column away"), ({"x": "species", "color": "year", "graph_type": "bars"}, "must be a column of groups")])
+    ({"x": "year", "bin_width": 0}, "above 0"), ({"x": "year", "width": 10}, "from 200 to 4000"), ({"x": ["year", "year"]}, "twice"), ({"x": ["year", "species"]}, "can't share the x axis"), ({"x": "year", "y": ["species", "year"]}, '"year" is on both'),
+    ({"x": ["year", "body_mass_g", "bill_length_mm"], "y": ["bill_depth_mm", "flipper_length_mm", "species"]}, "share the y axis"),
+    ({"x": "species", "y": "island", "color": "sex", "graph_type": "heatmap"}, "take the color column away"),
+    ({"x": "species", "y": "island", "overlay": "sex", "graph_type": "heatmap"}, "take the overlay column away"),
+    ({"x": "year", "y": ["body_mass_g", "bill_length_mm"], "graph_type": "heatmap"}, "one column on each axis")])
 def test_mistakes(penguins, settings, message):
-    if message is None:
-        assert penguins.graph(**settings).type == "points"
-        return
     with pytest.raises(fly.StatError, match=message):
         penguins.graph(**settings)
 
@@ -129,6 +131,11 @@ def test_too_much_to_draw(penguins):
     for c in (None, "species", "bill_depth_mm") for p in (None, "island")] + [
     dict(x="species", y="body_mass_g", graph_type=t, color="sex", panels_down="year") for t in ("points", "bars", "box_plot", "line")] + [
     dict(y="species", x="body_mass_g", graph_type=t, color="sex") for t in ("points", "bars", "box_plot")] + [
+    dict(x="body_mass_g", y=["bill_length_mm", "bill_depth_mm"], graph_type=t, overlay=o, color=c, separate=e)
+    for t in ("points", "line_of_fit", "smooth_curve", "line") for o in (None, "sex") for c in (None, "species", "sex", "year") for e in (False, True)] + [
+    dict(x="species", y=["bill_length_mm", "bill_depth_mm"], graph_type=t, overlay=o, color=c, separate=e, statistic="sum", stacked=t == "bars" and e)
+    for t in ("bars", "box_plot") for o in (None, "sex", "species") for c in (None, "island", "sex", "year") for e in (False, True)] + [
+    dict(y=["bill_length_mm", "bill_depth_mm"], overlay=o, color=c) for o in (None, "sex") for c in (None, "island", "year")] + [
     dict(x="body_mass_g", color="species"), dict(y="body_mass_g"), dict(x="species", color="species"), dict(x="species", y="body_mass_g", graph_type="heatmap")])
 def test_every_kind_of_picture_is_sound(penguins, settings):
     penguins.select_rows("1-40")
@@ -187,7 +194,7 @@ def test_dates():
     made = window(t, x="day")
     assert counted(t, made) == 112
     made = window(t, x="day", y="x", graph_type="line_of_fit")
-    assert "for each day of day" in made["details"][0] and made["axes"]["x"]["date"]
+    assert "for each day of day" in made["details"][0] and made["frames"][0]["pairs"][0]["x"]["date"]
     assert counted(t, window(t, x="day", y="x", graph_type="heatmap")) == 112
 
 
@@ -195,7 +202,7 @@ def test_excluded_and_missing_rows_are_left_out(penguins):
     penguins.exclude_rows('species = "Gentoo"')
     made = window(penguins, x="species", y="body_mass_g", graph_type="points")
     assert len(made["spots"]["row"]) == 151 + 68 and made["notes"] == ["1 row is left out because of a missing value."]
-    assert made["axes"]["x"]["levels"] == ['"Adelie"', '"Chinstrap"']
+    assert made["frames"][0]["pairs"][0]["x"]["levels"] == ['"Adelie"', '"Chinstrap"']
 
 
 def test_colors_belong_to_values(penguins):
@@ -231,6 +238,114 @@ def test_stacked_bars_reach_the_totals(penguins):
     bars = [e for e in ET.fromstring(made["svg"]).iter(f"{SVG}rect") if "Adelie" in (e.get("data-tip") or "")]
     places = sorted((float(b.get("y")), float(b.get("height"))) for b in bars)
     assert len(places) == 3 and all(y + tall == pytest.approx(following, abs=.1) for (y, tall), (following, _) in zip(places, places[1:]))
+
+
+# ---------------------------------------------------------------- overlay and color
+
+def fills(made, about):
+    """The colors of the bars and boxes whose words include some text, from the bottom of the drawing order up."""
+    return [e.get("fill") for e in ET.fromstring(made["svg"]).iter(f"{SVG}rect") if about in (e.get("data-tip") or "") and "Click" not in e.get("data-tip")]
+
+
+def test_overlay_splits_and_color_does_not(penguins):
+    settings = {"x": "bill_length_mm", "y": "bill_depth_mm", "graph_type": "line_of_fit"}
+    one, split = window(penguins, **settings, color="species"), window(penguins, **settings, overlay="species")
+    assert len(one["details"]) == 1 and "342 rows" in one["details"][0] and "on overlay as well" in one["notes"][-1]
+    assert [d.split(":")[0] for d in split["details"]] == ["Adelie", "Chinstrap", "Gentoo"] and "151 rows" in split["details"][0]
+    # with both, each line still covers its group, and its color is the one that all its rows share
+    both = window(penguins, **settings, overlay="species", color="species")
+    assert both["svg"] == split["svg"]
+    assert window(penguins, **settings, overlay="species", color="sex")["details"] == split["details"]
+
+
+def test_color_of_bars_and_boxes(penguins):
+    blue, orange, green = draw.COLORS[False]["groups"][:3]
+    gray = draw.COLORS[False]["other"]
+    counts = window(penguins, x="species", color="sex")  # one bar each, shared out between the colors
+    assert fills(counts, "Gentoo") == [blue, orange, gray] and counted(penguins, counts) == 344
+    side_by_side = window(penguins, x="species", overlay="sex", color="island")
+    assert counted(penguins, side_by_side) == 344 and set(fills(side_by_side, "Gentoo")) == {blue}
+    means = window(penguins, x="species", y="body_mass_g", graph_type="bars", color="island")
+    assert fills(means, "Adelie") == [gray] and fills(means, "Chinstrap") == [orange] and fills(means, "Gentoo") == [blue]
+    boxes = window(penguins, x="species", y="body_mass_g", overlay="sex", color="species")
+    assert set(fills(boxes, "species: Chinstrap") + fills(boxes, "species: Gentoo")) == {orange, green}
+
+
+def test_color_by_an_amount(penguins):
+    made = window(penguins, x="species", y="body_mass_g", graph_type="bars", color="flipper_length_mm")
+    tips = [t for t, _ in marks(made)]
+    assert "mean of flipper_length_mm: 217.187" in tips[2]  # as published with the palmerpenguins package
+    assert len(set(fills(made, "rows"))) == 3
+    lone = fly.table("t", {"g": ["a", "b"], "x": [1, 2], "c": [None, 5]})
+    assert fills(window(lone, x="g", y="x", graph_type="bars", color="c"), "g: a") == [draw.COLORS[False]["other"]]
+
+
+def test_many_overlays():
+    t = fly.table("t", {"g": [f"g{i % 12:02}" for i in range(60)], "x": list(range(60)), "y": list(range(60)), "id": [f"n{i}" for i in range(60)]})
+    made = window(t, x="x", y="y", overlay="g", graph_type="line_of_fit")
+    assert len(made["details"]) == 12 and "12 groups" in made["notes"][-1]  # each has a line, though five share a color
+    assert next(t.find_rows(rows).sum() for tip, rows in marks(made) if tip.startswith("5 others")) == 25
+    big = fly.table("big", {"g": [f"n{i}" for i in range(101)], "x": list(range(101))})
+    with pytest.raises(fly.StatError, match="overlay can show 100"):
+        big.graph("x", overlay="g").svg()
+
+
+# ---------------------------------------------------------------- several columns
+
+BILL = ["bill_length_mm", "bill_depth_mm"]
+
+
+def test_several_columns_in_one_graph(penguins):
+    penguins.set_column("year", measure="ordinal")
+    made = window(penguins, x="body_mass_g", y=BILL, graph_type="line_of_fit")
+    alone = [window(penguins, x="body_mass_g", y=y, graph_type="line_of_fit")["details"][0] for y in BILL]
+    assert made["details"] == alone and len(made["frames"]) == 1 and len(made["spots"]["row"]) == 684
+    assert [p["y"]["name"] for p in made["frames"][0]["pairs"]] == BILL
+    assert counted(penguins, window(penguins, x=BILL)) == 684
+    assert counted(penguins, window(penguins, x=BILL, overlay="species", color="sex", panels_across="year")) == 684
+    penguins.delete_rows("is_missing(body_mass_g)")
+    assert counted(penguins, window(penguins, x="species", y=BILL, graph_type="bars", overlay="sex")) == 684
+    assert counted(penguins, window(penguins, x="species", y=BILL, overlay="species")) == 684
+
+
+def test_missing_values_are_left_out_for_each_pair():
+    t = fly.table("t", {"x": [1, 2, 3, 4], "a": [1, None, 3, 4], "b": [None, None, 3, 4]})
+    made = window(t, x="x", y=["a", "b"])
+    assert made["spots"]["row"] == [1, 3, 4, 3, 4]
+    assert made["notes"] == ["a: 1 row is left out because of a missing value.", "b: 2 rows are left out because of a missing value."]
+
+
+def test_separate_graphs(penguins):
+    made = window(penguins, x=[*BILL, "species"], y=["body_mass_g", "flipper_length_mm"], separate=True, color="sex")
+    assert made["graph_type"] == "points, box_plot" and len(made["frames"]) == 6
+    assert len({(round(f["left"]), round(f["top"])) for f in made["frames"]}) == 6
+    lows = [f["pairs"][0]["y"]["low"] for f in made["frames"]]
+    assert lows[0] > 2000 and lows[3] < 200  # each graph has axes of its own
+    assert made["svg"].count(">male<") == 1  # and they share a legend
+    ids = re.findall(r'id="([^"]+)"', made["svg"])
+    assert len(set(ids)) == len(ids) == 6
+    # what is drawn is what each graph would be alone
+    alone = window(penguins, x="bill_depth_mm", y="flipper_length_mm", color="sex")
+    inside = [e for e in ET.fromstring(made["svg"]).iter() if e.get("id") == "panel-4-0"]
+    assert inside and made["frames"][4]["pairs"] == alone["frames"][0]["pairs"]
+    assert counted(penguins, window(penguins, x=["species", "island", "body_mass_g"], separate=True)) == 344 * 2 + 342
+    assert window(penguins, x="species", separate=True)["svg"] == window(penguins, x="species")["svg"]
+
+
+def test_separate_heatmaps_keep_their_own_counts(penguins):
+    made = window(penguins, x="species", y=["sex", "island"], separate=True)
+    assert made["graph_type"] == "heatmap" and made["svg"].count(">count<") == 2
+
+
+def test_limits_on_several_columns():
+    t = fly.table("t", {f"c{i}": [1, 2, 3 + i] for i in range(40)})
+    t.graph([f"c{i}" for i in range(8)]).svg()
+    with pytest.raises(fly.StatError, match="can show 8 pairs"):
+        t.graph([f"c{i}" for i in range(3)], ["c5", "c6", "c7"])
+    with pytest.raises(fly.StatError, match="36 separate graphs"):
+        t.graph([f"c{i}" for i in range(37)], separate=True)
+    with pytest.raises(fly.StatError, match="not enough room"):
+        t.graph([f"c{i}" for i in range(30)], separate=True, width=300, height=200).svg()
 
 
 def test_a_graph_follows_its_table(penguins):
@@ -281,3 +396,9 @@ def test_every_type_is_documented():
     from fly.commands import COMMANDS
     said = next(p["description"] for p in COMMANDS["graph"].parameters if p["name"] == "graph_type")
     assert all(f'"{t}"' in said for t in GRAPH_TYPES)
+
+
+def test_several_columns_in_a_script():
+    shown = []
+    Interpreter(write=shown.append).run('t = table("t", ["a": [1, 2], "b": [3, 4], "g": ["p", "q"]])\nprint(t.graph(["a", "b"], overlay: "g"))')
+    assert shown[0].startswith("Graph of t: histogram, x a and b, overlay g")

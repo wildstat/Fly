@@ -59,6 +59,13 @@ def _guess_type(values):
     return "text"
 
 
+def _one_or_list(names):
+    """One name on its own, however it was given, and None for no names."""
+    if not isinstance(names, (list, tuple)):
+        return names
+    return names[0] if len(names) == 1 else list(names) or None
+
+
 class Table:
     """A data table. Make one with fly.open(path) or fly.table(name, columns)."""
 
@@ -787,23 +794,27 @@ class Table:
     # ------------------------------------------------------------ graphs
 
     @command("Graphs", kind="query")
-    def graph(self, x=None, y=None, color=None, panels_across=None, panels_down=None, graph_type="auto", statistic="mean",
-              stacked=False, bin_width="auto", title=None, x_title=None, y_title=None, width=800, height=500):
+    def graph(self, x=None, y=None, overlay=None, color=None, panels_across=None, panels_down=None, separate=False,
+              graph_type="auto", statistic="mean", stacked=False, bin_width="auto", title=None, x_title=None, y_title=None,
+              width=800, height=500):
         """Draw a graph. In the window, this is GraphIt.
 
         Give the graph a name to use it, such as g = t.graph("height"). Then g.save("height.svg") saves it as a
         picture, and g.show() shows it in your web browser. Excluded rows, and rows with a missing value for x, y or
         the panels, are left out.
 
-        x: The column across the graph.
-        y: The column up the graph.
-        color: The column that colors show: groups, or a continuous column for points.
+        x: The column across the graph, or a list of columns.
+        y: The column up the graph, or a list of columns.
+        overlay: A column of groups. Each gets a line, box or bar of its own, all on the same graph.
+        color: The column that colors show: groups, or a continuous column. It colors points, lines, boxes and bars
+            by their rows, and doesn't split them into groups.
         panels_across: A column of groups. Each gets a panel of its own, side by side.
         panels_down: A column of groups. Each gets a panel of its own, one below another.
+        separate: Whether each pair of an x and a y column gets a graph of its own, instead of sharing one graph.
         graph_type: "points", "line_of_fit", "smooth_curve", "line", "bars", "histogram", "box_plot", "heatmap",
             or "auto" for the one that suits the columns.
         statistic: What a line or bars show of a continuous column: "mean", "median", "sum", "min" or "max".
-        stacked: Whether bars of different colors stand on top of each other. Only for counts and sums.
+        stacked: Whether the bars of different groups stand on top of each other. Only for counts and sums.
         bin_width: How wide the ranges of a histogram are, in days for a date, or "auto".
         title: The title. Left out, it names the columns. Use "" for none.
         x_title: The title of the x axis. Left out, it names the column. Use "" for none.
@@ -813,7 +824,8 @@ class Table:
         """
         from .graph import SIZES, Graph
         return Graph(self, {
-            "x": x, "y": y, "color": color, "panels_across": panels_across, "panels_down": panels_down, "graph_type": graph_type,
+            "x": _one_or_list(x), "y": _one_or_list(y), "overlay": overlay, "color": color, "panels_across": panels_across,
+            "panels_down": panels_down, "separate": bool(separate), "graph_type": graph_type,
             "statistic": statistic, "stacked": stacked, "bin_width": bin_width, "title": title, "x_title": x_title, "y_title": y_title,
             "width": _whole(width, "The width", *SIZES), "height": _whole(height, "The height", *SIZES)})
 

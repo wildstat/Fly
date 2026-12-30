@@ -254,7 +254,7 @@ The distinct values in a column, with how often each appears. Excluded rows are 
 
 ### graph
 
-`table.graph(x: missing, y: missing, color: missing, panels_across: missing, panels_down: missing, graph_type: "auto", statistic: "mean", stacked: false, bin_width: "auto", title: missing, x_title: missing, y_title: missing, width: 800, height: 500)`
+`table.graph(x: missing, y: missing, overlay: missing, color: missing, panels_across: missing, panels_down: missing, separate: false, graph_type: "auto", statistic: "mean", stacked: false, bin_width: "auto", title: missing, x_title: missing, y_title: missing, width: 800, height: 500)`
 
 Draw a graph. In the window, this is GraphIt.
 
@@ -262,14 +262,16 @@ Give the graph a name to use it, such as g = t.graph("height"). Then g.save("hei
 
 | Setting | Meaning |
 | --- | --- |
-| `x` (optional) | The column across the graph. |
-| `y` (optional) | The column up the graph. |
-| `color` (optional) | The column that colors show: groups, or a continuous column for points. |
+| `x` (optional) | The column across the graph, or a list of columns. |
+| `y` (optional) | The column up the graph, or a list of columns. |
+| `overlay` (optional) | A column of groups. Each gets a line, box or bar of its own, all on the same graph. |
+| `color` (optional) | The column that colors show: groups, or a continuous column. It colors points, lines, boxes and bars by their rows, and doesn't split them into groups. |
 | `panels_across` (optional) | A column of groups. Each gets a panel of its own, side by side. |
 | `panels_down` (optional) | A column of groups. Each gets a panel of its own, one below another. |
+| `separate` (optional) | Whether each pair of an x and a y column gets a graph of its own, instead of sharing one graph. |
 | `graph_type` (optional) | "points", "line_of_fit", "smooth_curve", "line", "bars", "histogram", "box_plot", "heatmap", or "auto" for the one that suits the columns. |
 | `statistic` (optional) | What a line or bars show of a continuous column: "mean", "median", "sum", "min" or "max". |
-| `stacked` (optional) | Whether bars of different colors stand on top of each other. Only for counts and sums. |
+| `stacked` (optional) | Whether the bars of different groups stand on top of each other. Only for counts and sums. |
 | `bin_width` (optional) | How wide the ranges of a histogram are, in days for a date, or "auto". |
 | `title` (optional) | The title. Left out, it names the columns. Use "" for none. |
 | `x_title` (optional) | The title of the x axis. Left out, it names the column. Use "" for none. |
