@@ -22,7 +22,7 @@ from . import values as v
 from .commands import COMMANDS, bind
 from .errors import StatError, suggest
 from .graph import GRAPH_COMMANDS, GRAPH_TYPES, STATISTICS, Drawing, Graph
-from .llm import ASK_FIRST, SHARE, Conversation, graph_for_window, provider_called
+from .llm import ASK_FIRST, CONNECT_WITH, SHARE, Conversation, graph_for_window, provider_called
 from .settings import read_settings, write_setting
 from .table import Table
 
@@ -83,6 +83,7 @@ def catalogue():
             "formula_functions": [{"name": f.name, "signature": f.signature, "group": f.group,
                                    "description": f.description} for f in fx.FUNCTIONS.values()],
             "statistics": [{"name": k, "description": d} for k, (d, _) in stats.STATISTICS.items()],
+            "llm_connect_with": [{"name": k, "description": d} for k, d in CONNECT_WITH.items()],
             "llm_share": [{"name": k, "description": d} for k, d in SHARE.items()],
             "llm_ask_first": [{"name": k, "description": d} for k, d in ASK_FIRST.items()]}
 
@@ -147,12 +148,20 @@ class Session:
             return [body.get(k) for k in names]
         match parts:
             case ["settings"]:
-                provider, model, share, ask_first = only("provider", "model", "share", "ask_first")
-                self.llm.set(provider=provider, model=model, share=share, ask_first=ask_first)
+                provider, model, connect_with, share, ask_first = only("provider", "model", "connect_with", "share", "ask_first")
+                self.llm.set(provider=provider, model=model, connect_with=connect_with, share=share, ask_first=ask_first)
             case ["key"]:
                 provider, key = only("provider", "key")
                 provider = provider_called(provider)
-                llm_keys.save_key(provider, key) if key else llm_keys.remove_key(provider)
+                self.llm.save_key(provider, key) if key else llm_keys.remove_key(provider)
+            case ["sign_in"]:
+                self.llm.sign_in(provider_called(*only("provider")))
+            case ["cancel_sign_in"]:
+                provider = provider_called(*only("provider"))
+                if provider.sign_in:
+                    provider.sign_in.cancel()
+            case ["sign_out"]:
+                self.llm.sign_out(provider_called(*only("provider")))
             case ["ask"]:
                 self.llm.start(*only("request"))
             case ["answer"]:

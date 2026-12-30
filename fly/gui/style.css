@@ -160,7 +160,7 @@ footer.short #commands { flex-basis: 28px; }
 #llm-log .said { padding: 5px 0; border-bottom: 1px solid var(--soft); }
 #llm-log .said > div:not(.question) { white-space: pre-wrap; overflow-wrap: anywhere; }
 #llm-log strong { font-size: 11px; color: var(--quiet); }
-#llm-log .error, #llm-log .problem { color: var(--bad); }
+#llm-log .error, #llm-log .problem, #llm-sign-in .error { color: var(--bad); }
 #llm-log .question { padding: 6px 8px; margin-top: 4px; background: var(--picked); border-radius: 5px; }
 #llm-log .question > div { margin-bottom: 5px; }
 #llm-request { flex: 0 0 52px; resize: none; }

@@ -5,6 +5,7 @@
 const LLM_SHARE = { names: "Names only", results: "Names and results" };
 const LLM_ASK = { saving: "Before saving or closing", every_step: "Before every step" };
 const LLM_KEPT = { "password store": "A key is saved in this computer's password store.", memory: "This computer has no password store Fly can use, so the key is forgotten when Fly quits." };
+const LLM_CONNECT = { sign_in: "Sign-in", key: "Key" };
 const LLM_STATES = { running: "Running", waiting: "Waiting for you", done: "Done", failed: "Did not finish", refused: "Not run" };
 
 let llm = null, llmText = "", llmOpen = false, llmView = "conversation";
@@ -37,6 +38,7 @@ function toggleLLM() {
 }
 
 const llmSend = (what, body = {}) => attempt(async () => { await seeLLM(await api("llm/" + what, body)); return true; });
+const llmSign = what => llmSend(what, { provider: llm.provider });
 const llmChoose = choice => llmSend("settings", choice);
 
 async function askLLM() {
@@ -93,15 +95,33 @@ function drawLLM() {
     row("Provider", llm.providers.map(x => button(`${x.title} (${x.company})`, x === p, () => llmChoose({ provider: x.name })))),
     row("Model", p.models.map(m => button(m.title, m.name === llm.model, () => llmChoose({ model: m.name }), `${m.name}\n${m.note}`)),
       own && button(llm.model, true, () => {}), llmParts.model, h("button", { type: "button", disabled: !idle, onclick: useModel }, "Use")),
+    row("Connect by", Object.keys(LLM_CONNECT).filter(x => x === "key" || llm.sign_in).map(x =>
+      button(LLM_CONNECT[x], x === llm.connect_with, () => llmChoose({ connect_with: x }), explain("llm_connect_with", x)))),
+    signInRows(p, idle),
     row("Key", llmParts.key, h("button", { type: "button", disabled: !idle, onclick: saveKey }, "Save key"),
       h("button", { type: "button", disabled: !idle || !["password store", "memory"].includes(llm.key), onclick: () => llmSend("key", { provider: p.name, key: "" }) }, "Remove key")),
     h("p", { id: "llm-key-state" }, llm.key ? LLM_KEPT[llm.key] ?? `The key comes from the environment variable ${p.key_variable}.`
-      : [`${p.title} needs a key, and ${p.company} charges for its use. `, h("a", { href: p.key_page, target: "_blank", rel: "noopener noreferrer" }, "Get a key")]),
+      : [`No key is saved. ${p.company} charges for its use. `, h("a", { href: p.key_page, target: "_blank", rel: "noopener noreferrer" }, "Get a key")]),
     row(`${p.title} sees`, Object.keys(LLM_SHARE).map(x => button(LLM_SHARE[x], x === llm.share, () => llmChoose({ share: x }), explain("llm_share", x)))),
     h("p", { id: "llm-share" }, `Sent to ${p.company}: your requests. ${explain("llm_share", llm.share)}.`),
     row("Ask me", Object.keys(LLM_ASK).map(x => button(LLM_ASK[x], x === llm.ask_first, () => llmChoose({ ask_first: x }), explain("llm_ask_first", x)))));
   typing?.focus();
   drawLLMButtons();
+}
+
+function signInRows(p, idle) {
+  const s = llm.sign_in;
+  if (!s) return "";
+  const waiting = s.state === "waiting", inside = s.state === "signed_in";
+  const act = (label, on, what) => h("button", { type: "button", disabled: !on, onclick: () => llmSign(what) }, label);
+  return h("div", {},
+    h("div", { className: "row" }, h("span", { className: "label" }, "Sign-in"),
+      act("Sign in", idle && !waiting && !s.to_install, "sign_in"), act("Cancel", waiting, "cancel_sign_in"), act("Sign out", idle && inside, "sign_out")),
+    h("p", { id: "llm-sign-in" }, waiting ? "Finish signing in in the browser."
+      : s.problem ? h("span", { className: "error" }, s.problem)
+      : inside ? `Signed in${s.who && " " + s.who}. That organization pays ${p.company}.`
+      : s.to_install ? [`Signing in needs ${p.company}'s program ant. ${s.to_install} `, h("a", { href: s.help_page, target: "_blank", rel: "noopener noreferrer" }, "About ant")]
+      : `Not signed in. Signing in uses a ${p.title} Console organization, which pays ${p.company}. A ${p.title} subscription can't be used.`));
 }
 
 function drawLLMButtons() {

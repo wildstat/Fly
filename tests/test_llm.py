@@ -1,5 +1,6 @@
 import json
 import re
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -10,6 +11,7 @@ import pytest
 import fly
 from fly import StatError, cli, language, llm, llm_keys, llm_providers, settings
 from fly.llm_providers import Result, Turn
+from fly.llm_sign_in import ClaudeSignIn
 from fly.server import make_server
 
 OPEN = f'penguins = open("{Path(fly.sample()).as_posix()}")'
@@ -224,7 +226,7 @@ def test_language(run, fake_llm):
     run.run('function f()\n  here = 5\n  answer = ask_llm("subset 2007")\n  return {here, answer}\nend\nprint(f())')
     assert run.shown == ["110", '{5, "110 rows."}']
     run.run('set_llm(model: "fake-small", ask_first: "every_step")\nprint(llm_settings())')
-    assert run.shown[-1] == '{"provider": "fake", "model": "fake-small", "share": "names", "ask_first": "every_step"}'
+    assert run.shown[-1] == '{"provider": "fake", "model": "fake-small", "connect_with": "key", "share": "names", "ask_first": "every_step"}'
     assert "model" not in settings.read_settings()["llm"]
     run.run('set_llm(share: "results", remember: true)')
     assert settings.read_settings()["llm"]["share"] == "results"
@@ -294,7 +296,7 @@ def test_a_key_is_needed(run):
 @pytest.mark.parametrize("saved", ["text", {"provider": "gone"}, {"share": 5}, {"model": ["x"]}, {"other": 1}])
 def test_damaged_settings_give_the_usual_ones(saved):
     settings.write_setting("llm", saved)
-    assert language.Interpreter().llm.settings == {"provider": "claude", "model": "claude-opus-5-6", "share": "names", "ask_first": "saving"}
+    assert language.Interpreter().llm.settings == {"provider": "claude", "model": "claude-opus-5-6", "connect_with": "key", "share": "names", "ask_first": "saving"}
 
 
 # ---------------------------------------------------------------- web API
@@ -399,7 +401,9 @@ class Anthropic(BaseHTTPRequestHandler):
     def do_POST(self):
         self.server.requests.append((dict(self.headers), json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
         status, answer = self.server.answers.pop(0)
-        if status == 200:
+        if isinstance(answer, dict):
+            data, kind = json.dumps(answer).encode(), "application/json"
+        elif status == 200:
             blocks, stop = answer
             events = [{"type": "message_start", "message": {"id": "m", "type": "message", "role": "assistant", "model": "claude-opus-5-6", "content": [],
                        "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}}]
@@ -475,6 +479,148 @@ def test_claude_cannot_be_reached(run, anthropic, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:1")
     with pytest.raises(StatError, match="Can't reach Anthropic"):
         ask(run)
+
+
+# ---------------------------------------------------------------- signing in to Claude
+
+SAID = (200, ([{"type": "text", "text": "Hello."}], "end_turn"))
+
+
+def at_terminal(run):
+    run.read_secret = lambda prompt: ""
+
+
+def test_sign_in(run, anthropic, ant):
+    """The sign-in is used in place of a key, even though a key is there too."""
+    at_terminal(run)
+    run.run('sign_in_llm("claude")')
+    assert run.shown == ["Signed in to Example Lab as ana@example.com."]
+    assert run.llm.settings["connect_with"] == "sign_in" == language.Interpreter().llm.settings["connect_with"]  # remembered
+    anthropic.answers = [SAID, SAID]
+    assert ask(run) == "Hello."
+    sent = {k.lower(): x for k, x in anthropic.requests[0][0].items()}
+    assert sent["authorization"] == "Bearer test-token-1" and "x-api-key" not in sent and sent["anthropic-workspace-id"] == "wrkspc_1"
+    run.run('set_llm(connect_with: "key")')
+    assert run.llm.events == []  # a new conversation, as the account may be another
+    ask(run)
+    assert "test-token-1" not in str(anthropic.requests[1][0])
+    run.run('sign_out_llm("claude")\nset_llm(connect_with: "sign_in")')
+    with pytest.raises(StatError, match="not signed in to Anthropic"):
+        ask(run)
+    assert not [p for p in run.llm.provider.sign_in.folder.rglob("*") if p.is_file()]  # so another organization can be chosen
+    assert "test-token" not in run.workspace.script + run.llm.sent_text + json.dumps(run.llm.describe())
+
+
+def test_sign_in_is_renewed(run, anthropic, ant):
+    ant("old")
+    at_terminal(run)
+    run.run("sign_in_llm()")
+    anthropic.answers = [(200, {"access_token": "test-token-2", "refresh_token": "test-refresh-2", "expires_in": 3600}), SAID]
+    assert ask(run) == "Hello."
+    (_, renewal), (headers, _) = anthropic.requests
+    assert renewal["refresh_token"] == "test-refresh" and "Bearer test-token-2" in headers.values()
+
+
+@pytest.mark.parametrize("answer, message", [
+    ((400, {"error": "invalid_grant"}), "sign-in to Anthropic has ended"), ((503, {"error": "busy"}), "having a problem")])
+def test_sign_in_that_cannot_be_renewed(run, anthropic, ant, answer, message):
+    ant("old")
+    at_terminal(run)
+    run.run("sign_in_llm()")
+    anthropic.answers = [answer] * 5
+    with pytest.raises(StatError, match=message) as e:
+        ask(run)
+    assert "test-refresh" not in str(e.value) and run.llm.turns == []
+
+
+def test_sign_in_that_is_refused(run, anthropic, ant):
+    at_terminal(run)
+    run.run("sign_in_llm()")
+    anthropic.answers = [(401, "no"), (400, {"error": "invalid_grant"}), (401, "no")]
+    with pytest.raises(StatError, match="sign-in to Anthropic has ended"):
+        ask(run)
+    (run.llm.provider.sign_in.folder / "configs" / "default.json").write_text("damaged")
+    with pytest.raises(StatError, match="Sign out, then sign in again"):
+        ask(run)
+
+
+def test_who_can_sign_in(run, fake_llm, ant):
+    for script in ('sign_in_llm("claude")', 'sign_in_llm("nobody")'):
+        with pytest.raises(StatError):
+            run.run(script)  # nobody is at a terminal
+    at_terminal(run)
+    for script in ('sign_in_llm("fake")', 'sign_out_llm("fake")', 'set_llm(connect_with: "sign_in")', 'set_llm(connect_with: "magic")'):
+        with pytest.raises(StatError):
+            run.run(script)
+    fake_llm.answers = [['sign_in_llm("claude")'], ['sign_out_llm("claude")'], "Can't."]
+    ask(run)
+    assert "can't sign in" in steps(run)[0]["error"] and "can't sign out" in steps(run)[1]["error"]
+    run.run('sign_in_llm("claude")')
+    assert run.llm.settings["connect_with"] == "key"  # it is not the provider in use
+    ant("refuse")
+    with pytest.raises(StatError, match="did not finish"):
+        run.run('sign_in_llm("claude")')
+
+
+def test_a_key_that_goes_missing_is_not_replaced_by_the_sign_in(run, anthropic, ant, monkeypatch):
+    at_terminal(run)
+    run.run('sign_in_llm()\nset_llm(connect_with: "key")')
+    found = iter([("test-key", "environment"), (None, None)])
+    monkeypatch.setattr(llm_keys, "find_key", lambda provider: next(found))
+    with pytest.raises(StatError, match="was removed"):
+        ask(run)
+    assert anthropic.requests == []
+
+
+def signed(api, state, seconds=10):
+    end = time.time() + seconds
+    while (now := api("llm"))["sign_in"]["state"] != state or state == "signed_in" and now["connect_with"] != "sign_in":
+        assert time.time() < end, now
+        time.sleep(0.02)
+    return now
+
+
+def test_api_sign_in(api, ant):
+    claude = {"provider": "claude"}
+    assert api("llm")["sign_in"]["state"] == "signed_out"
+    ant("wait")
+    assert api("llm/sign_in", claude)["sign_in"]["state"] == "waiting"
+    assert "Finish signing in" in api("llm/sign_in", claude, expect=400)["error"]
+    api("llm/cancel_sign_in", claude)
+    assert signed(api, "signed_out")["sign_in"]["problem"] == ""
+    for how, problem in (("refuse", "access_denied"), ("no browser", "could not open a browser")):
+        ant(how)
+        api("llm/sign_in", claude)
+        assert problem in signed(api, "signed_out")["sign_in"]["problem"]
+    ant("work")
+    api("llm/sign_in", claude)
+    now = signed(api, "signed_in")
+    assert now["sign_in"]["who"] == "to Example Lab as ana@example.com" and now["sign_in"]["problem"] == ""
+    assert api("llm/key", {"provider": "claude", "key": "abc"})["connect_with"] == "key"  # a new key is used at once
+    assert api("llm/sign_out", claude)["sign_in"]["state"] == "signed_out"
+    api("llm/sign_in", {"provider": "nobody"}, expect=400)
+
+
+def test_without_the_program(api):
+    now = api("llm")["sign_in"]
+    assert now["state"] == "signed_out" and now["to_install"]
+    assert "not on this computer" in api("llm/sign_in", {"provider": "claude"}, expect=400)["error"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-ins are shell scripts")
+def test_finding_the_program(tmp_path, monkeypatch):
+    def put(folder, says):
+        path = tmp_path / folder / "ant"
+        path.parent.mkdir()
+        path.write_text(f"#!/bin/sh\necho '{says}'\n")
+        path.chmod(0o755)
+        return path
+    put("apache", "Unknown argument: --version")
+    put("here", "ant version 9.9.9")
+    right = put("right", "ant version 2.24.0")
+    monkeypatch.chdir(tmp_path / "here")
+    monkeypatch.setenv("PATH", f":.:{tmp_path / 'apache'}:{right.parent}:/usr/bin:/bin")
+    assert ClaudeSignIn().program() == [str(right)]
 
 
 def test_turns_become_messages():

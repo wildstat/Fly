@@ -1,4 +1,5 @@
 import json
+import sys
 import threading
 import urllib.error
 import urllib.request
@@ -9,6 +10,7 @@ import pytest
 
 import fly
 from fly import llm_keys, llm_providers, settings
+from fly.llm_sign_in import ClaudeSignIn
 from fly.server import make_server
 
 
@@ -85,10 +87,51 @@ def password_store(monkeypatch, tmp_path_factory):
     monkeypatch.setattr(llm_keys, "_found", {})
     for p in llm_providers.PROVIDERS.values():
         monkeypatch.delenv(p.key_variable, raising=False)
+    monkeypatch.setattr(llm_providers.Claude, "sign_in", signing := ClaudeSignIn())
+    monkeypatch.setattr(signing, "program", lambda: None)
     before, store = keyring.get_keyring(), PasswordStore()
     keyring.set_keyring(store)
     yield store
     keyring.set_keyring(before)
+
+
+# Does what Anthropic's program ant does, as far as Fly can tell. A file called "how" beside it says how the sign-in goes.
+FAKE_ANT = """
+import json, os, sys, time
+from pathlib import Path
+folder, how = Path(os.environ["ANTHROPIC_CONFIG_DIR"]), Path(__file__).with_name("how").read_text()
+kept, made = folder / "credentials" / "default.json", folder / "configs" / "default.json"
+assert not any(k in os.environ for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL")) and sys.argv[1] == "auth"
+if sys.argv[2] == "login":
+    if how == "no browser":
+        print("(couldn't launch browser automatically: none)", file=sys.stderr, flush=True)
+    if how in ("wait", "no browser"):
+        time.sleep(30)
+    if how == "refuse":
+        sys.exit("access_denied")
+    for p in (kept, made):
+        p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    made.write_text(json.dumps({"version": "1.0", "authentication": {"type": "user_oauth", "client_id": "test-client"}, "workspace_id": "wrkspc_1"}))
+    kept.write_text(json.dumps({"version": "1.0", "type": "oauth_token", "access_token": "test-token-1", "refresh_token": "test-refresh",
+                                "expires_at": int(time.time()) + (3600 if how == "work" else -10)}))
+    made.chmod(0o600)
+    kept.chmod(0o600)
+elif sys.argv[2] == "logout":
+    kept.unlink()
+elif kept.exists():
+    print("Credentials\\n  Logged in to Example Lab as ana@example.com")
+"""
+
+
+@pytest.fixture
+def ant(monkeypatch, tmp_path, password_store):
+    """A stand-in for the program that signs in to Anthropic. Call it to say how the next sign-in goes."""
+    program, how = tmp_path / "ant.py", tmp_path / "how"
+    program.write_text(FAKE_ANT, encoding="utf-8")
+    how.write_text("work")
+    monkeypatch.setattr(llm_providers.PROVIDERS["claude"].sign_in, "program", lambda: [sys.executable, str(program)])
+    yield how.write_text
+    llm_providers.PROVIDERS["claude"].sign_in.cancel()
 
 
 class FakeLLM(llm_providers.Provider):
