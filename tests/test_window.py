@@ -815,9 +815,9 @@ def test_llm_panel_does_what_is_asked(page, llm, server):
     logged(page, "penguins.select_rows(body_mass_g > 6000)")
     expect(page.locator("#llm-request")).to_have_value("")
     press(page, "Everything sent", "#llm")
-    expect(page.locator("#llm-log")).to_contain_text("make a table of the heavy ones")
-    expect(page.locator("#llm-log")).not_to_contain_text("Biscoe\nFake")
-    assert "is not shared with you" in page.locator("#llm-log").inner_text()
+    expect(page.locator("#llm-log")).to_contain_text("is not shared with you")
+    sent = page.locator("#llm-log").inner_text()
+    assert "make a table of the heavy ones" in sent and "Biscoe" not in sent
     press(page, "New conversation", "#llm")
     expect(page.locator("#llm-log")).to_contain_text("Nothing has been sent")
 
