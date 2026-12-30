@@ -550,7 +550,7 @@ const PANELS = {
         ...f.folders.map(x => h("button", { onclick: () => look(go(x)) }, x + f.separator)),
         h("h3", {}, "Sample data"), h("button", { onclick: () => open(f.sample + f.separator + "penguins.csv") }, "penguins.csv (344 penguins)"));
     });
-    look(state.folder);
+    look();   // starts where a file was last opened from
     return [h("h2", {}, "Open a file"), h("h3", {}, "Decimal mark"), options(Object.keys(marks), mark, x => { mark = x; }, { label: x => marks[x] }),
       h("h3", {}, "Folder"), box];
   },

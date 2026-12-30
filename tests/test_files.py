@@ -141,8 +141,7 @@ def test_unsaved_means_something_would_be_lost(tmp_path, penguins):
     ("a;b\n1.234,5;1.234.567\n", [[1234.5], [1234567]]),
     ('a,b\n"1,5",2\n', [[1.5], [2]]),
     ("a\tb\n0,125\t3\n", [[0.125], [3]]),                   # thousands never start with 0
-    ("x\n1,5\n2,5\n", [[1.5, 2.5]]),                        # one column
-    ("a;b\n1,234;x\n", [[1.234], ["x"]])])                  # semicolons suggest a decimal comma
+    ("x\n1,5\n2,5\n", [[1.5, 2.5]])])                      # one column
 def test_decimal_commas(tmp_path, text, expected):
     t = read(tmp_path, text)
     assert [t.column_values(c) for c in t.column_names] == expected
@@ -155,11 +154,17 @@ def test_decimal_commas_without_a_header(tmp_path):
     assert read(tmp_path, "1,5\n2,5\n", header=False, decimal_mark=",").column_values("Column 1") == [1.5, 2.5]
 
 
-def test_thousands_that_could_be_decimals_are_pointed_out(tmp_path):
-    t = read(tmp_path, 'n,m\n"1,234",5\n')
-    assert t.column_values("n") == [1234]
-    assert t.notes == ['"n" was read with a decimal point, so 1,234 is 1234. It could also be 1.234. If so, '
-                       'open the file again and set the decimal mark to a comma.']
+def test_numbers_that_could_be_read_two_ways_stay_text(tmp_path):
+    t = read(tmp_path, 'n,m\n"1,234",5\n,6\n')
+    assert t.column_values("n") == ["1,234", None] and t.column_values("m") == [5, 6]
+    assert t.notes == ['"n" was kept as text, because 1,234 could be 1234 or 1.234. To read it as numbers, '
+                       'open the file again and choose a point or a comma as the decimal mark.']
+    for text, value in (("a;b\n1,234;x\n", "1,234"), ("a;b\n1.234;x\n", "1.234"), ('a,b,c\n"1,234","1,5",1.5\n', "1,234")):
+        t = read(tmp_path, text)
+        assert t.column_values("a") == [value] and any("kept as text, because 1" in n for n in t.notes)
+    for mark, value in ((".", 1234), (",", 1.234)):
+        t = read(tmp_path, "a;b\n1,234;x\n", decimal_mark=mark)
+        assert t.column_values("a") == [value] and t.notes == []
     for settled in ('n,m\n"1,234",5.5\n', 'n,m\n"1,234,567",5\n', "n,m\n1.234,5\n", "n,m\n1,2\n3,4\n"):
         assert read(tmp_path, settled).notes == []
 

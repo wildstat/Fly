@@ -20,11 +20,13 @@ from . import formula as fx
 from . import values as v
 from .commands import COMMANDS, bind
 from .errors import StatError, suggest
+from .settings import read_settings, write_setting
 from .table import Table
 
 GUI = Path(__file__).parent / "gui"
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
+SAMPLE = str(Path(__file__).parent / "sample")
 MAX_ROWS = 10_000
 MAX_BODY = 200_000_000
 
@@ -77,8 +79,10 @@ def catalogue():
 class Session:
     """One workspace, shared by everything connected to the server."""
 
-    def __init__(self):
+    def __init__(self, remember=False):
         self.output = []
+        self.remember = remember  # keep the folder that Open starts in for next time
+        self.open_folder = read_settings().get("open_folder") if remember else None
         self.interpreter = language.Interpreter(write=self.output.append)
         self.workspace = self.interpreter.workspace
         self.lock = threading.RLock()
@@ -95,7 +99,7 @@ class Session:
             case ["script"]:
                 return {"script": self.workspace.script}
             case ["files"]:
-                return folder(query.get("folder", os.getcwd()))
+                return folder(query["folder"]) if "folder" in query else self.start_folder()
             case ["tables"]:
                 return [table_info(t) for t in self.workspace.tables]
             case ["tables", name]:
@@ -112,6 +116,29 @@ class Session:
         raise Problem(404, "There is nothing at this address.")
 
     def post(self, parts, body):
+        try:
+            return self.change(parts, body)
+        finally:
+            self.note_folder()
+
+    def note_folder(self):
+        """Make Open start where a file was last opened from. The sample data doesn't count."""
+        path, self.workspace.last_opened = self.workspace.last_opened, None
+        if path and os.path.dirname(path) not in (SAMPLE, self.open_folder):
+            self.open_folder = os.path.dirname(path)
+            if self.remember:
+                write_setting("open_folder", self.open_folder)
+
+    def start_folder(self):
+        """The folder that Open starts in, if it can still be looked in."""
+        if isinstance(self.open_folder, str):
+            try:
+                return folder(self.open_folder)
+            except Problem:
+                pass
+        return folder(os.getcwd())
+
+    def change(self, parts, body):
         match parts:
             case ["open"]:
                 return plain(self.built_in("open", body))
@@ -191,7 +218,7 @@ def folder(path):
         except OSError:
             continue
     return {"folder": str(here), "parent": str(here.parent), "folders": folders, "files": files,
-            "separator": os.sep, "sample": str(Path(__file__).parent / "sample")}
+            "separator": os.sep, "sample": SAMPLE}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -284,10 +311,10 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def make_server(port=0, token=None):
+def make_server(port=0, token=None, remember=False):
     """A server on this computer, not yet running. Port 0 picks any free port."""
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True
     server.token = token or secrets.token_urlsafe(24)
-    server.session = Session()
+    server.session = Session(remember)
     return server

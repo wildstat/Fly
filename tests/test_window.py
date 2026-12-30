@@ -325,7 +325,7 @@ t.add_column("later", formula: {d})"""})
 
 def test_choosing_the_decimal_mark(page, server, tmp_path):
     (tmp_path / "prices.csv").write_text('price,n\n"1,234",5\n')
-    for i, (mark, shown) in enumerate([("Decide from the file", "1234"), ("Comma: 1,5", "1.234")]):
+    for i, (mark, shown) in enumerate([("Decide from the file", "1,234"), ("Comma: 1,5", "1.234")]):
         press(page, "Open", "#toolbar")
         page.locator("#panel").get_by_label("Folder").fill(str(tmp_path))
         press(page, "Go", "#panel")
@@ -334,7 +334,7 @@ def test_choosing_the_decimal_mark(page, server, tmp_path):
         expect(page.locator("#tables")).to_contain_text(f"prices {i + 1}" if i else "prices")
         expect(cell(page, 1, 0)).to_have_text(shown)
         if mark.startswith("Decide"):
-            expect(page.locator("#message")).to_contain_text("could also be 1.234")
+            expect(page.locator("#message")).to_contain_text("kept as text, because 1,234 could be 1234 or 1.234")
     logged(page, 'decimal_mark: ","')
 
 
@@ -342,3 +342,15 @@ def test_notes_are_shown_for_files_opened_elsewhere(page, api, tmp_path):
     (tmp_path / "prices.csv").write_text("price;n\n1,5;5\n")
     api("open", {"path": str(tmp_path / "prices.csv")})
     expect(page.locator("#message")).to_contain_text("decimal comma")
+
+
+def test_open_starts_in_the_last_folder(page, server, tmp_path):
+    (tmp_path / "x.csv").write_text("a\n1\n")
+    press(page, "Open", "#toolbar")
+    page.locator("#panel").get_by_label("Folder").fill(str(tmp_path))
+    press(page, "Go", "#panel")
+    press(page, "x.csv", "#panel")
+    expect(cell(page, 1, 0)).to_have_text("1")
+    press(page, "Open", "#toolbar")
+    expect(page.locator("#panel").get_by_label("Folder")).to_have_value(str(tmp_path.resolve()))
+    expect(page.locator("#panel").get_by_role("button", name="x.csv")).to_be_visible()

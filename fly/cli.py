@@ -75,6 +75,7 @@ def _open_files(interpreter, files):
 
 def _start(server, files, message):
     _open_files(server.session.interpreter, files)
+    server.session.note_folder()
     print(message, flush=True)
     try:
         server.serve_forever()
@@ -87,7 +88,7 @@ def _start(server, files, message):
 
 def run_gui(options):
     from .server import make_server
-    server = make_server(options.port)
+    server = make_server(options.port, remember=True)
     address = f"http://127.0.0.1:{server.server_address[1]}/#{server.token}"
     if not options.no_browser:
         webbrowser.open(address)

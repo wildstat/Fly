@@ -183,12 +183,16 @@ def possible_marks(texts):
 def guess(texts, decimal_mark="."):
     """Decide the type of a list of text values (None = missing) and convert them.
 
+    With no decimal mark (None), the values stay text.
+
     Returns (type, array, note). The note explains any decision the user may
     want to check, and is None when there was nothing to decide.
     """
     present = [t for t in texts if t is not None]
     if not present:
         return "number", empty("number", len(texts)), None
+    if decimal_mark is None:
+        return "text", _text(texts), None
     numbers = [None if t is None else parse_number(t, decimal_mark) for t in texts]
     if all(x is not None for x, t in zip(numbers, texts) if t is not None):
         stripped = [t.strip().lstrip("+-") for t in present]

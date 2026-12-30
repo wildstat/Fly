@@ -1,7 +1,14 @@
+import os
+import shutil
 import threading
 import time
+from pathlib import Path
+
+import pytest
 
 import fly
+from fly import StatError, settings
+from fly.server import make_server
 
 
 def test_a_whole_session(api, tmp_path):
@@ -99,3 +106,48 @@ def test_many_requests_at_once(api):
 
 def test_quit(api, server):
     assert api("quit", {}) == {}
+
+
+def files_in(folder):
+    folder.mkdir()
+    (folder / "x.csv").write_text("a\n1\n")
+    return str(folder.resolve())
+
+
+def test_open_starts_where_a_file_was_last_opened(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "settings_file", lambda: tmp_path / "settings" / "settings.json")
+    one, two = files_in(tmp_path / "one"), files_in(tmp_path / "two")
+
+    def start(remember=True):
+        return make_server(remember=remember)
+
+    def now(server):
+        return server.session.get(["files"], {})["folder"]
+
+    first = start()
+    try:
+        assert now(first) == os.path.realpath(os.getcwd())
+        first.session.post(["open"], {"path": os.path.join(one, "x.csv")})
+        assert now(first) == one
+        first.session.get(["files"], {"folder": two})  # only looking doesn't count
+        first.session.post(["open"], {"path": fly.sample()})
+        with pytest.raises(StatError):
+            first.session.post(["open"], {"path": os.path.join(two, "none.csv")})
+        assert now(first) == one
+    finally:
+        first.server_close()
+
+    second, other = start(), start(remember=False)
+    try:
+        assert now(second) == one and now(other) != one
+        second.session.post(["run"], {"script": f'open("{Path(two, "x.csv").as_posix()}")'})
+        assert now(second) == two
+        shutil.rmtree(two)
+        assert now(second) == os.path.realpath(os.getcwd())
+    finally:
+        second.server_close()
+        other.server_close()
+    settings.settings_file().write_text("damaged")
+    third = start()
+    third.server_close()
+    assert now(third) == os.path.realpath(os.getcwd())

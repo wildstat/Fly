@@ -13,6 +13,7 @@ same thing in a script as it does in a column.
 import datetime as dt
 import glob
 import math
+import os
 import re
 from pathlib import Path
 
@@ -453,7 +454,9 @@ def _open(run, path, name=None, header=True, missing=v.MISSING_WORDS, decimal_ma
     decimal_mark: How decimals are written in a text file: "." for 1.5, "," for 1,5, or "auto" to decide from the values.
     """
     settings = path, name, header, missing, decimal_mark
-    return run.workspace.add(_with_origin(open_file(*settings), _open_code(*settings)))
+    opened = run.workspace.add(_with_origin(open_file(*settings), _open_code(*settings)))
+    run.workspace.last_opened = os.path.abspath(os.path.expanduser(path))
+    return opened
 
 
 def open_file(path, name=None, header=True, missing=v.MISSING_WORDS, decimal_mark="auto"):
