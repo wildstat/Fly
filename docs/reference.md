@@ -573,6 +573,65 @@ Save the script that repeats everything done to the open tables so far.
 | --- | --- |
 | `path` | Where to save it. The name should end in .fly. |
 
+### ask_llm
+
+`ask_llm(request, without_asking: false)`
+
+Tell an LLM, such as Claude, what to do. Gives back its answer as text.
+
+The LLM works by running steps in the Fly language on the open tables. It remembers what was said earlier in the conversation. Steps that save a file, run a script file, or close or replace a table need your agreement. The window and the terminal ask for it. In a script that nobody is watching they are refused, unless without_asking is true.
+
+| Setting | Meaning |
+| --- | --- |
+| `request` | What you want done, in plain words. |
+| `without_asking` (optional) | Whether to run every step without asking anyone. |
+
+### set_llm
+
+`set_llm(provider: missing, model: missing, share: missing, ask_first: missing, remember: false)`
+
+Choose the LLM, what it can see, and when it asks first. Anything left out stays as it is.
+
+Changing the provider, the model or what is shared starts a new conversation.
+
+| Setting | Meaning |
+| --- | --- |
+| `provider` (optional) | The company's LLM to use. For now this is "claude". |
+| `model` (optional) | The model, such as "claude-opus-5-6". Left out, a new provider's usual one. |
+| `share` (optional) | "names" sends the names and settings of tables and columns, and numbers of rows. "results" also sends everything that the LLM's steps show, which can include your data. |
+| `ask_first` (optional) | "saving" asks before a step that saves a file, runs a script file, or closes or replaces a table. "every_step" asks before every step. |
+| `remember` (optional) | Whether to use these choices the next time Fly starts too. |
+
+### set_llm_key
+
+`set_llm_key(provider: "claude")`
+
+Type in the key for an LLM provider. It works only in the terminal, so that keys are never written in scripts.
+
+The key is kept in the computer's password store. An empty key removes the one that was kept.
+
+| Setting | Meaning |
+| --- | --- |
+| `provider` (optional) | The provider that the key is for. |
+
+### start_llm_conversation
+
+`start_llm_conversation()`
+
+Start a new conversation, so that the LLM forgets what was said before.
+
+### llm_settings
+
+`llm_settings()`
+
+The provider, the model, what is shared and when the LLM asks first, as a map.
+
+### llm_sent
+
+`llm_sent()`
+
+Everything that has been sent to the LLM's provider in this conversation, as text.
+
 ### stop
 
 `stop(message)`

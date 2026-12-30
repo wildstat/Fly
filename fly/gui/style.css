@@ -41,6 +41,8 @@ h2 { font-size: 12px; font-weight: 600; margin: 0 0 6px; }
 #message.good { background: var(--soft); color: var(--ink); }
 #message span { flex: 1; white-space: pre-wrap; }
 
+#work { flex: 1; display: flex; min-height: 0; }
+#desk { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 main { flex: 1; display: flex; min-height: 0; }
 #grid { flex: 1; min-width: 0; overflow: auto; position: relative; background: var(--surface); outline: none; user-select: none; -webkit-user-select: none; }
 #grid .cell, #grid .head, #grid .num { position: absolute; height: 26px; line-height: 25px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-right: 1px solid var(--soft); border-bottom: 1px solid var(--soft); }
@@ -141,3 +143,25 @@ footer.short { height: 128px; }
 footer.short #commands { flex-basis: 28px; }
 #graph-save { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); }
 #graph-save input { flex: 1 1 160px; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+
+#llm { width: 440px; flex: none; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-left: 1px solid var(--line); background: var(--page); }
+#llm .row, #llm-settings { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+#llm-settings { flex-direction: column; align-items: stretch; flex: none; }
+#llm-settings button { padding: 1px 7px; font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+#llm-settings input { flex: 1 1 110px; padding: 1px 6px; font-size: 12px; }
+#llm .label { width: 74px; flex: none; color: var(--quiet); font-size: 12px; }
+#llm p { margin: 0 0 2px 78px; color: var(--quiet); font-size: 12px; }
+#llm a { color: var(--accent); }
+#llm-log { flex: 1; min-height: 60px; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 5px; padding: 6px 8px; }
+#llm-log pre { flex: none; border: 0; padding: 4px 6px; margin: 4px 0; overflow-x: auto; }
+#llm-log > pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+#llm-log .code { background: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+#llm-log .shown { max-height: 260px; border: 1px solid var(--soft); }
+#llm-log .said { padding: 5px 0; border-bottom: 1px solid var(--soft); }
+#llm-log .said > div:not(.question) { white-space: pre-wrap; overflow-wrap: anywhere; }
+#llm-log strong { font-size: 11px; color: var(--quiet); }
+#llm-log .error, #llm-log .problem { color: var(--bad); }
+#llm-log .question { padding: 6px 8px; margin-top: 4px; background: var(--picked); border-radius: 5px; }
+#llm-log .question > div { margin-bottom: 5px; }
+#llm-request { flex: 0 0 52px; resize: none; }
+#llm-state { color: var(--quiet); }

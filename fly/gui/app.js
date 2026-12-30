@@ -102,7 +102,8 @@ const atData = () => here() && looking === "data";
 const chosen = () => atData() && v().columns.length > 0;
 const TOOLS = [
   ["File", ["Open", "open"], ["New table", newTable], ["Save", "save", here], ["Rename", "rename", here]],
-  ["Show", ["Data table", () => look("data"), () => true, () => looking === "data"], ["GraphIt", () => look("graph"), here, () => looking === "graph"]],
+  ["Show", ["Data table", () => look("data"), () => true, () => looking === "data"], ["GraphIt", () => look("graph"), here, () => looking === "graph"],
+    ["LLM", () => toggleLLM(), () => true, () => llmOpen]],
   ["Edit", ["Undo", () => command("undo"), () => table()?.can_undo], ["Redo", () => command("redo"), () => table()?.can_redo],
     ["Copy", () => copy(), atData], ["Paste", pasteButton, atData], ["Clear", clearCells, atData]],
   ["Rows", ["Add rows", "add_rows", here], ["Delete rows", () => command("delete_rows"), picked],

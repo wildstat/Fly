@@ -699,6 +699,83 @@ def _save_script(run, path):
         raise StatError(f'Can\'t save "{path}": {e.strerror}.') from None
 
 
+@_builtin("LLM")
+def _ask_llm(run, request, without_asking=False):
+    """Tell an LLM, such as Claude, what to do. Gives back its answer as text.
+
+    The LLM works by running steps in the Fly language on the open tables. It remembers what was said earlier in the
+    conversation. Steps that save a file, run a script file, or close or replace a table need your agreement. The window and
+    the terminal ask for it. In a script that nobody is watching they are refused, unless without_asking is true.
+
+    request: What you want done, in plain words.
+    without_asking: Whether to run every step without asking anyone.
+    """
+    if not isinstance(without_asking, bool | float | int):
+        raise StatError("without_asking must be true or false.")
+    agree = (lambda step: True) if without_asking else run.approve
+    return run.llm.ask(_text(request, "ask_llm"), agree, run.tell, run.write, run.tell_value, inside=True)
+
+
+@_builtin("LLM")
+def _set_llm(run, provider=None, model=None, share=None, ask_first=None, remember=False):
+    """Choose the LLM, what it can see, and when it asks first. Anything left out stays as it is.
+
+    Changing the provider, the model or what is shared starts a new conversation.
+
+    provider: The company's LLM to use. For now this is "claude".
+    model: The model, such as "claude-opus-5-6". Left out, a new provider's usual one.
+    share: "names" sends the names and settings of tables and columns, and numbers of rows. "results" also sends everything
+        that the LLM's steps show, which can include your data.
+    ask_first: "saving" asks before a step that saves a file, runs a script file, or closes or replaces a table.
+        "every_step" asks before every step.
+    remember: Whether to use these choices the next time Fly starts too.
+    """
+    run.llm.set(provider=provider, model=model, share=share, ask_first=ask_first, remember=bool(remember))
+
+
+@_builtin("LLM")
+def _set_llm_key(run, provider="claude"):
+    """Type in the key for an LLM provider. It works only in the terminal, so that keys are never written in scripts.
+
+    The key is kept in the computer's password store. An empty key removes the one that was kept.
+
+    provider: The provider that the key is for.
+    """
+    from . import llm, llm_keys
+    chosen = llm.provider_called(provider)
+    if run.llm.is_running_a_step:
+        raise StatError("An LLM can't change keys.")
+    if run.read_secret is None:
+        raise StatError("Keys are never written in scripts. Use set_llm_key in the terminal, or the LLM panel in the window. "
+                        f"A script can also use the environment variable {chosen.key_variable}.")
+    key = run.read_secret(f"Key for {chosen.title} (it will not be shown): ")
+    if not key.strip():
+        llm_keys.remove_key(chosen)
+        run.write("There is no saved key now.")
+        return
+    where = llm_keys.save_key(chosen, key)
+    run.write("Saved in this computer's password store." if where == "password store" else
+              "This computer has no password store that Fly can use, so the key will be forgotten when Fly quits.")
+
+
+@_builtin("LLM")
+def _start_llm_conversation(run):
+    """Start a new conversation, so that the LLM forgets what was said before."""
+    run.llm.start_again()
+
+
+@_builtin("LLM")
+def _llm_settings(run):
+    """The provider, the model, what is shared and when the LLM asks first, as a map."""
+    return dict(run.llm.settings)
+
+
+@_builtin("LLM")
+def _llm_sent(run):
+    """Everything that has been sent to the LLM's provider in this conversation, as text."""
+    return run.llm.sent_text
+
+
 @_builtin("Messages")
 def _stop(run, message):
     """Stop the script with an error message.
@@ -780,6 +857,17 @@ class Interpreter:
         self.scopes = []
         self.cancelled = False
         self._files = []
+        self._llm = None
+        # Whoever is at the terminal, for ask_llm: agree to a step, hear of one, see a value, type a key.
+        self.approve = self.tell = self.tell_value = self.read_secret = None
+
+    @property
+    def llm(self):
+        """The conversation with an LLM, made when it is first needed."""
+        if self._llm is None:
+            from .llm import Conversation
+            self._llm = Conversation(self)
+        return self._llm
 
     # ---- entry points
 

@@ -17,7 +17,7 @@ window (fly/gui)  other programs     terminal  batch  Python
                     \                     /
                      commands (table.py, commands.py)
                                   |
-     graphs (graph.py, draw.py)
+     LLM (llm.py)  graphs (graph.py, draw.py)
      columns (column.py)  formulas (formula.py)  statistics (stats.py)  files (files.py)
 ```
 
@@ -56,6 +56,24 @@ Rules for GraphIt:
 - A graph has one type at a time. Separate graphs are independent: their axes are never linked.
 
 Ask the project owner before changing any of these, or before adding a charting library. `tests/test_window.py` checks them.
+
+## LLM
+
+`llm.py` holds the conversation, `llm_providers.py` talks to each company, `llm_keys.py` keeps the keys, and
+`llm_instructions.md` is what the LLM is told, with the help for every command added from the program itself.
+
+| Decision | Reason |
+| --- | --- |
+| The LLM has one tool, which runs a Fly script | It can do whatever Fly can, a new command needs no extra work, and what it did can be read and repeated |
+| A step is read before it runs, to see if it needs agreement | The language can't make up a command's name as it runs, so reading finds every one. `reasons_to_ask` does this. A new command that writes a file or loses work must be added there |
+| Only names are shared until the person says otherwise | Data often belong to other people. Once sent they can't be taken back |
+| The conversation is only ever added to | Newer Claude models refuse a conversation in which something earlier was changed |
+| A provider's own software is used to talk to it | It handles retries and changes to the service |
+
+The LLM's limits must not depend on its good behaviour. While one of its steps runs, `ask_llm`, `set_llm` and
+`set_llm_key` refuse to work.
+
+No test talks to a real LLM. The tests use a made-up provider, and a stand-in for Anthropic's server.
 
 ## Limits
 

@@ -6,7 +6,7 @@ You can work in a window, in a terminal, with scripts, or from other software. A
 the same kind of data table, so anything you can do in one you can do in the others.
 
 It has the data table (opening and saving data, editing it, formulas, choosing and excluding rows, summaries, and
-reshaping and joining tables) and GraphIt, for making graphs. One variable and two variable analysis come next.
+reshaping and joining tables), GraphIt, for making graphs, and an LLM panel, for saying in plain words what you want done. One variable and two variable analysis come next.
 
 ## Install
 
@@ -18,8 +18,10 @@ python3 -m venv ~/fly-environment
 ~/fly-environment/bin/fly
 ```
 
-The last line opens the window in your web browser. Fly runs entirely on your computer; it doesn't use the internet.
-On Windows, use `py` for `python3`, and `Scripts` for `bin`. Fly's only other requirement, NumPy, is installed with it.
+The last line opens the window in your web browser. Fly runs entirely on your computer. It uses the internet only
+if you ask an LLM to do something.
+On Windows, use `py` for `python3`, and `Scripts` for `bin`. NumPy, and what is needed to
+talk to an LLM and keep its key safe, are installed with it.
 
 ## Use
 
@@ -35,6 +37,7 @@ On Windows, use `py` for `python3`, and `Scripts` for `bin`. Fly's only other re
 - [Data tables](docs/data-tables.md): the ideas, and how to work with them in the window
 - [Graphs](docs/graphs.md): making graphs in GraphIt and in scripts
 - [The Fly language](docs/language.md): scripts and formulas
+- [Using an LLM](docs/llm.md): telling Claude what to do, and what it can see
 - [Terminal and batch](docs/terminal-and-batch.md)
 - [Using Fly from other software](docs/api.md): the web API and Python
 - [Reference](docs/reference.md): every command and function
