@@ -4,25 +4,32 @@
    it; this file only shows it. */
 
 const ANALYSES = {
-  one_variable_analysis: { places: [["columns", "Analyze"], ["overlay", "Overlay"]], usual: { columns: [], overlay: null, test_mean: null },
+  one_variable_analysis: { places: [["columns", "Analyze"], ["overlay", "Overlay"]], usual: { columns: [], overlay: null, test_mean: null, distributions: [] },
     start: "Press Analyze beside a column on the left. Each column is analyzed on its own." },
-  two_variable_analysis: { places: [["y", "Y"], ["x", "X"], ["overlay", "Overlay"]], usual: { y: [], x: [], overlay: null, equal_variances: false },
+  two_variable_analysis: { places: [["y", "Y"], ["x", "X"], ["overlay", "Overlay"]], usual: { y: [], x: [], overlay: null, equal_variances: false, distributions: [], fits: ["line"] },
     start: "Press Y beside the column to explain, and X beside the column that may explain it." },
 };
+const DISTRIBUTIONS = [["normal", "Normal"], ["students_t", "Student's t"], ["logistic", "Logistic"], ["smallest_extreme_value", "Smallest extreme value"],
+  ["largest_extreme_value", "Largest extreme value"], ["exponential", "Exponential"], ["gamma", "Gamma"], ["lognormal", "Lognormal"], ["weibull", "Weibull"],
+  ["beta", "Beta"], ["smooth", "Smooth (kernel density)"]];
+const FITS = [["line", "Line"], ["quadratic", "Quadratic"], ["cubic", "Cubic"], ["quartic", "Quartic"], ["quintic", "Quintic"], ["spline", "Smoothing spline"],
+  ["bivariate_normal", "Bivariate normal"], ["kernel_density", "Kernel density"]];
 const isAnalysis = view => view in ANALYSES;
 const settingsOf = (name = looking) => (v().analyses ??= {})[name] ??= structuredClone(ANALYSES[name].usual);
-const ready = (name, s) => Object.values(s).every(x => !Array.isArray(x) || x.length);   // several columns can go on every place but overlay
+const ready = (name, s) => ANALYSES[name].places.every(([k]) => k === "overlay" || s[k].length);
 
 let reportKey = "", reportWrong = "", reportAsked = 0, reportShown = null, analysisColumnsKey = "", analysisPath = {};
 
 /* Only the settings that differ from the usual ones, so that the code stays short. */
-const analysisSettings = (name, s) => Object.fromEntries(Object.entries(s).filter(([k, x]) => x !== ANALYSES[name].usual[k])
-  .map(([k, x]) => [k, Array.isArray(x) && x.length === 1 ? x[0] : x]));
+const analysisSettings = (name, s) => Object.fromEntries(Object.entries(s).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(ANALYSES[name].usual[k]))
+  .map(([k, x]) => [k, k === "distributions" && x.length === DISTRIBUTIONS.length ? "all" : Array.isArray(x) && x.length === 1 ? x[0] : x]));
 
 function openAnalysis({ table: variable, analysis, settings }) {
   current = variable;
   const all = { ...ANALYSES[analysis].usual, ...settings };
   for (const [k] of ANALYSES[analysis].places) if (k !== "overlay") all[k] = list(all[k]);
+  if (all.distributions === "all") all.distributions = DISTRIBUTIONS.map(([k]) => k);
+  for (const k of ["distributions", "fits"]) if (k in ANALYSES[analysis].usual) all[k] = list(all[k]);
   (v().analyses ??= {})[analysis] = all;
   look(analysis);
 }
@@ -82,6 +89,13 @@ function drawAnalysisSettings(s) {
   const box = $("analysis-settings");
   if (box.dataset.of !== looking) {
     box.dataset.of = looking;
+    // buttons that each turn one thing on or off, in the order they are listed whichever was pressed first
+    const several = (setting, choices) => choices.map(([k, label]) => h("button", { type: "button", "data-setting": setting, "data-choice": k, onclick: () => {
+      const chosen = settingsOf()[setting];
+      changeAnalysis({ [setting]: choices.map(([x]) => x).filter(x => x === k ? !chosen.includes(k) : chosen.includes(x)) });
+    } }, label));
+    const distributions = [["All", DISTRIBUTIONS.map(([k]) => k)], ["None", []]].map(([label, all]) =>
+      h("button", { type: "button", onclick: () => changeAnalysis({ distributions: all }) }, label)).concat(several("distributions", DISTRIBUTIONS));
     const row = (label, ...parts) => h("div", { className: "row", role: "group", "aria-label": label }, h("span", { className: "label" }, label), parts);
     if (looking === "one_variable_analysis") {
       const mean = h("input", { id: "test-mean", "aria-label": "Compare the mean with", placeholder: "a number, or leave empty", onchange: () => {
@@ -89,13 +103,16 @@ function drawAnalysisSettings(s) {
         if (text && !Number.isFinite(number)) return say(`"${text}" is not a number.`);
         changeAnalysis({ test_mean: text ? number : null });
       } });
-      box.replaceChildren(row("Compare the mean with", mean, h("button", { type: "button", onclick: () => { mean.value = ""; changeAnalysis({ test_mean: null }); } }, "No test")));
+      box.replaceChildren(row("Compare the mean with", mean, h("button", { type: "button", onclick: () => { mean.value = ""; changeAnalysis({ test_mean: null }); } }, "No test")),
+        row("Fit distributions", ...distributions));
     } else {
       box.replaceChildren(row("When comparing means, the variances of the groups", ...[[false, "Can differ"], [true, "Are equal"]].map(([value, label]) =>
-        h("button", { type: "button", "data-equal": value, onclick: () => changeAnalysis({ equal_variances: value }) }, label))));
+        h("button", { type: "button", "data-equal": value, onclick: () => changeAnalysis({ equal_variances: value }) }, label))),
+        row("When comparing means, fit distributions", ...distributions), row("When Y and X are continuous, fit", ...several("fits", FITS)));
     }
   }
   if ($("test-mean") && document.activeElement !== $("test-mean")) $("test-mean").value = s.test_mean ?? "";
+  for (const b of box.querySelectorAll("[data-choice]")) b.setAttribute("aria-pressed", s[b.dataset.setting].includes(b.dataset.choice));
   for (const b of box.querySelectorAll("[data-equal]")) b.setAttribute("aria-pressed", b.dataset.equal === String(s.equal_variances));
 }
 

@@ -283,7 +283,7 @@ Give the graph a name to use it, such as g = t.graph("height"). Then g.save("hei
 
 ### one_variable_analysis
 
-`table.one_variable_analysis(columns, overlay: missing, test_mean: missing)`
+`table.one_variable_analysis(columns, overlay: missing, test_mean: missing, distributions: missing)`
 
 Describe one column at a time, with graphs, statistics and 95% intervals.
 
@@ -294,10 +294,11 @@ What is done depends on what a column is treated as. A continuous column gets a 
 | `columns` | The column, or a list of columns. Each is analyzed on its own. |
 | `overlay` (optional) | A column of groups. Each group is described on its own, and they share the graphs and tables. |
 | `test_mean` (optional) | A number to compare the mean of each continuous column with, by a t test. Left out, there is no test. |
+| `distributions` (optional) | Distributions to fit to each continuous column: "all", or a list of these: "normal", "students_t", "logistic", "smallest_extreme_value", "largest_extreme_value", "exponential", "gamma", "lognormal", "weibull", "beta" and "smooth", a kernel density. All but "smooth" are tested and ranked by how well they fit. |
 
 ### two_variable_analysis
 
-`table.two_variable_analysis(y, x, overlay: missing, equal_variances: false)`
+`table.two_variable_analysis(y, x, overlay: missing, equal_variances: false, distributions: missing, fits: "line")`
 
 Describe how one column depends on another, with a graph, tests and 95% intervals.
 
@@ -309,6 +310,8 @@ What is done depends on what the columns are treated as: continuous y and contin
 | `x` | The column that may explain it, or a list of columns. Every y is analyzed with every x. |
 | `overlay` (optional) | A column of groups. The analysis is done for each group on its own, and they share the graphs and tables. |
 | `equal_variances` (optional) | Whether groups are taken to vary equally around their means. If not, Welch's tests are used. |
+| `distributions` (optional) | When comparing means, distributions to fit to each group, which a panel beside the graph shows. Written as for one_variable_analysis. The panel shows the one that fits a group best, and "smooth" as well if it is chosen. |
+| `fits` (optional) | What to fit when x and y are both continuous. One of these or a list: "line", "quadratic", "cubic", "quartic", "quintic", "spline" (a smoothing spline), "bivariate_normal" and "kernel_density". The last two draw contours that hold 50, 75, 90 and 95 percent of the rows. |
 
 ## New tables
 

@@ -198,5 +198,5 @@ def test_analyses(api, tmp_path):
     assert "Send the analysis" in api("tables/t/draw_report", {"analysis": "delete_rows", "settings": {}}, expect=400)["error"]
     assert "no setting" in api("tables/t/draw_report", {**ask, "path": "x"}, expect=400)["error"]
     assert api("run", {"script": 't.one_variable_analysis("x")'})["analysis"] == {
-        "table": "t", "analysis": "one_variable_analysis", "settings": {"columns": ["x"], "overlay": None, "test_mean": None}}
+        "table": "t", "analysis": "one_variable_analysis", "settings": {"columns": ["x"], "overlay": None, "test_mean": None, "distributions": None}}
     assert {c["name"] for c in api("commands")["report_commands"]} >= {"add", "save"}

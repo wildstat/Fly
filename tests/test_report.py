@@ -62,7 +62,7 @@ print(r)''')
     for p in pictures:
         ET.parse(tmp_path / p)
     assert "| Gentoo | 124 | 123 |" in text
-    assert "Estimates\nterm" in run.shown[-1]
+    assert "Estimates\nfit   term" in run.shown[-1]
 
 
 def test_the_script_makes_the_report_again(run, tmp_path):

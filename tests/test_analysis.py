@@ -74,9 +74,9 @@ def test_frequencies():
 def test_line_of_fit():
     found = analysis.line_of_fit(np.array(SPEED, float), np.array(DIST, float))
     intercept, slope = rows(found, "Estimates")
-    near(list(intercept.values())[1:], [-17.5791, 6.7584, -2.601, .0123, -31.167850, -3.990340], 2e-3)
-    near(list(slope.values())[1:], [3.9324, .4155, 9.464, 1.489836e-12, 3.096964, 4.767853], 2e-4)
-    near(list(rows(found, "Fit")[0].values()), [50, .8068949, .6510794, .6438102, 15.37959])
+    near(list(intercept.values())[2:], [-17.5791, 6.7584, -2.601, .0123, -31.167850, -3.990340], 2e-3)
+    near(list(slope.values())[2:], [3.9324, .4155, 9.464, 1.489836e-12, 3.096964, 4.767853], 2e-4)
+    near(list(rows(found, "Fit")[0].values())[1:], [50, 2, .8068949, .6510794, .6438102, 15.37959])
 
 
 def test_lines_through_little_data():
@@ -181,6 +181,81 @@ def test_excluded_and_missing_rows_are_left_out(penguins):
     assert "no values" in words(penguins.one_variable_analysis("sex")) and "no rows" in words(penguins.two_variable_analysis("sex", "species"))
 
 
+# ---------------------------------------------------------------- fits in a report
+
+def test_fitted_distributions_in_one_variable(penguins):
+    found = penguins.one_variable_analysis("bill_depth_mm", distributions="all")
+    ranked = rows(found, "Fitted distributions")
+    assert [r["rank"] for r in ranked] == list(range(1, 9)) and ranked[0]["distribution"] == "Weibull" and ranked[-1]["distribution"] == "Exponential"
+    assert [r["anderson_darling"] for r in ranked] == sorted(r["anderson_darling"] for r in ranked)
+    assert "Student's t is left out" in words(found) and "Beta is left out: it needs values between 0 and 1" in words(found)
+    assert "3 that fit best" in words(found) and rows(found, "Smooth curve")[0]["count"] == 342
+    picture = found.pictures[-1].svg()
+    assert all(k in picture for k in ("Weibull", "Smooth (kernel density)")) and "Exponential" not in picture
+    assert found.pictures[-1].in_window is False
+    assert found.text() == penguins.one_variable_analysis("bill_depth_mm", distributions="all").text()  # p values never change by themselves
+    assert not rows(penguins.one_variable_analysis("sex", distributions="all"), "Fitted distributions")
+
+
+def test_fitted_distributions_with_overlay(penguins):
+    found = penguins.one_variable_analysis("bill_depth_mm", overlay="species", distributions=["smooth", "normal"])
+    assert [r["overlay"] for r in rows(found, "Fitted distributions")] == ["Adelie", "Chinstrap", "Gentoo"]
+    alone = penguins.subset('species = "Gentoo"').one_variable_analysis("bill_depth_mm", distributions="normal")
+    assert rows(found, "Fitted distributions")[2] == {"overlay": "Gentoo", **rows(alone, "Fitted distributions")[0]}
+    assert found.pictures[-1].graph.settings["panels_across"] == "species"
+    found.html()
+
+
+def test_distributions_beside_the_groups(penguins):
+    found = penguins.two_variable_analysis("body_mass_g", "species", distributions=["normal", "gamma", "smooth"])
+    ranked = rows(found, "Fitted distributions")
+    assert [(r["group"], r["rank"]) for r in ranked] == [(g, k) for g in ("Adelie", "Chinstrap", "Gentoo") for k in (1, 2)]
+    assert len(found.pictures) == 1 and ">density<" in found.pictures[0].svg() and "Best fitting" in found.pictures[0].svg()
+    assert found.pictures[0].svg().count("stroke-dasharray") == 4  # the smooth curve of each group, and the legend
+    each = penguins.two_variable_analysis("body_mass_g", "species", overlay="sex", distributions="normal")
+    assert len(each.pictures) == 3 and [p.title for p in each.pictures[1:]] == ["Distributions of female", "Distributions of male"]
+    assert len(rows(each, "Fitted distributions")) == 6 and set(rows(each, "Fitted distributions")[0]) >= {"overlay", "group", "rank"}
+    each.html()
+
+
+def test_quadratic_fit():
+    parts, lines, left = analysis.fit_curves(np.array(SPEED, float), np.array(DIST, float), ["quadratic"])
+    intercept, slope, square = rows(parts, "Estimates")
+    # summary(lm(dist ~ speed + I(speed^2), cars)), with powers of speed - 15.4
+    near([square["estimate"], square["standard_error"], square["t"], square["p_value"]], [.09996, .06597, 1.515, .1364], 1e-3)
+    near(slope["estimate"], .91329 + 2 * 15.4 * .09996, 1e-3)
+    near(intercept["estimate"], 2.47014 + .91329 * 15.4 + .09996 * 15.4 ** 2, 1e-3)
+    fit = rows(parts, "Fit")[0]
+    near([fit["r_squared"], fit["adjusted_r_squared"], fit["residual_sd"]], [.6673, .6532, 15.18], 1e-3)
+    assert "× (x - 15.4)²" in words(parts) and len(lines) == 3 and len(left["quadratic"]) == 50  # the curve and its band
+
+
+def test_every_fit_together(penguins):
+    every = list(analysis.FITS)
+    found = penguins.two_variable_analysis("bill_depth_mm", "bill_length_mm", fits=every)
+    fits = rows(found, "Fit")
+    assert [r["fit"] for r in fits] == [analysis.FITS[f] for f in every[:6]]
+    assert all(a["r_squared"] < b["r_squared"] for a, b in zip(fits, fits[1:5])) and [r["parameters"] for r in fits[:5]] == [2, 3, 4, 5, 6]
+    assert [r["contour"] for r in rows(found, "Rows inside the contours")] == [50, 75, 90, 95] and rows(found, "Kernel density")
+    assert len(found.pictures) == 7 and found.pictures[0].svg().count(">95%<") == 2
+    grouped = penguins.two_variable_analysis("bill_depth_mm", "bill_length_mm", overlay="species", fits=every)
+    assert len(rows(grouped, "Fit")) == 18 and len(rows(grouped, "Bivariate normal")) == 3
+    grouped.html()
+    assert not rows(penguins.two_variable_analysis("bill_depth_mm", "bill_length_mm", fits=[]), "Fit")
+
+
+def test_fits_without_an_answer():
+    x = np.arange(3.0)
+    parts, lines, left = analysis.fit_curves(x, x, ["quadratic", "cubic", "spline", "bivariate_normal", "kernel_density"])
+    said = words(parts)
+    assert "Quadratic: There are only as many rows as parameters" in said and "Cubic: No curve can be fitted, because that needs 4 rows" in said
+    assert "Smoothing spline: No curve" in said and "not on a line" in said and "needs five rows" in said and not left
+    parts, _ = analysis.fit_distributions(np.ones(9), ["normal", "smooth"])
+    assert "not all the same" in words(parts)
+    parts, _ = analysis.fit_distributions(np.arange(9.0), ["gamma", "weibull"])
+    assert "Gamma and Weibull are left out: each needs values above 0" in words(parts)
+
+
 @pytest.mark.parametrize("y, x", [("body_mass_g", "flipper_length_mm"), ("body_mass_g", "species"), ("island", "species"), ("sex", "body_mass_g")])
 def test_overlay_does_the_analysis_for_each_group(penguins, y, x):
     penguins.exclude_rows("body_mass_g > 6000 or is_missing(sex)")
@@ -240,6 +315,9 @@ def test_too_many_groups():
     (lambda t: t.one_variable_analysis([]), "at least one column"), (lambda t: t.one_variable_analysis("sexx"), 'Did you mean "sex"'),
     (lambda t: t.one_variable_analysis("sex", test_mean=3), "Only a continuous"), (lambda t: t.one_variable_analysis("year", test_mean="x"), "must be a number"),
     (lambda t: t.two_variable_analysis("sex", []), "one for x"), (lambda t: t.two_variable_analysis("sex", ["year", "sex"]), "is on both"),
+    (lambda t: t.one_variable_analysis("year", distributions="cauchy"), "not a valid distribution"),
+    (lambda t: t.two_variable_analysis("year", "year", fits=3), "different columns|list of names"),
+    (lambda t: t.two_variable_analysis("year", "body_mass_g", fits="sextic"), "not a valid fit"),
     (lambda t: t.two_variable_analysis("sex", "year", overlay="sex"), "used for both"), (lambda t: t.one_variable_analysis("sex", overlay="sex"), "used for both"),
     (lambda t: t.one_variable_analysis("sex", overlay="body_mass_g"), "overlay can have 12"), (lambda t: t.one_variable_analysis("sex", overlay=["year"]), "name of one column")])
 def test_mistakes(penguins, make, message):

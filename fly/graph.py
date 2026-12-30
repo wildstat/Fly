@@ -70,6 +70,7 @@ class Graph:
 
     def __init__(self, table, settings):
         self.table, self.settings, self.origin = table, settings, None
+        self.added, self.side = None, None  # what an analysis draws on the graph and beside it. See Added
         self.type = Drawing(self).type  # finds any mistake in the settings now
 
     @property
@@ -120,6 +121,37 @@ class Graph:
 
 
 GRAPH_COMMANDS = {name: Command(getattr(Graph, name), "Graphs", "other") for name in ("save", "show")}
+
+
+class Added:
+    """Curves that an analysis has fitted, to be drawn on a graph or on a panel beside it.
+
+    kinds names the kinds of curve, such as "Normal", which the legend explains. draw is given the plot once its axes are
+    known, and gives a list of lines: {"panel": 0, "group": 0, "kind": 0, "x": ..., "y": ..., "text": ""}. A line has the
+    color of its group if there are groups, and dashes for its kind. Otherwise its color shows its kind.
+    """
+
+    def __init__(self, title, kinds, draw, wide=0):
+        self.title, self.kinds, self.draw, self.wide = title, kinds, draw, wide
+
+    def look(self, plot, group, kind):
+        """The color and dashes of a line."""
+        if group is None:
+            return plot.colors["groups"][1:][kind % 7], kind // 7
+        return plot.groups[group]["fill"], kind % 8
+
+    def legend(self, plot, grouped):
+        """A part of the legend, as Plot.legend gives them."""
+        def names(top):
+            out = [draw.write(0, top + 4, self.title, 11, plot.colors["quiet"], "start")]
+            for i, name in enumerate(self.kinds):
+                at, (fill, dash) = top + 22 + i * 18, self.look(plot, None, i)
+                if grouped:
+                    fill, dash = plot.colors["quiet"], i % 8
+                out += [draw.tag("path", d=f"M0 {at}h24", stroke=fill, stroke_width=2, stroke_dasharray=draw.DASHES[dash]),
+                        draw.write(28, at + 4, name, 11, plot.colors["ink"], "start")]
+            return "".join(out)
+        return "added", names, max(draw.text_width(self.title), *(28 + draw.text_width(k) for k in self.kinds)), 22 + 18 * len(self.kinds)
 
 
 class Side:
@@ -175,6 +207,7 @@ class Plot:
         self.table, self.settings, self.number = table, settings, number
         self.selection, self.dark, self.colors = selection, dark, draw.COLORS[dark]
         self.notes, self.details = [], []
+        self.added = None
         s = settings
         self.x, self.y = Side("x", x), Side("y", y)
         self.pairs = [(a, b) for b in y or [None] for a in x or [None]]
@@ -348,6 +381,8 @@ class Plot:
         """Find the group of every row: its pair of columns together with its level of overlay."""
         many = len(self.pairs) > 1
         first = self.colors["groups"][0]
+        if self.added:  # paler, so that the curves stand out
+            first = draw.blend([first, self.colors["surface"]], 0.5)
         series = [{"label": self._pair_name(i), "look": i, "fill": self.colors["groups"][i], "rows": ""} for i in range(len(self.pairs))]
         levels, spot, rest = [{"label": "", "look": 0, "fill": first, "rows": ""}], np.zeros(len(self.rows), int), None
         if self.overlay is not None:
@@ -488,6 +523,14 @@ class Plot:
         # groups that are also the places on the axis have nothing to stand side by side with
         self.beside = 1 if self.stacked else len({g["slot"] for g in self.groups})
         getattr(self, f"_build_{self.type}")()
+        if self.added:
+            for line in self.added.draw(self):
+                fill, dash = self.added.look(self, line["group"], line["kind"])
+                self._reach(self.x, line["x"])
+                self._reach(self.y, line["y"])
+                self.panels[line["panel"]]["marks"].append(
+                    {"shape": "line", "x": line["x"], "y": line["y"], "stroke": fill, "dash": dash, "text": line.get("text")}
+                )
         if self.mixed:
             what = {"bars": "bar", "box_plot": "box", "histogram": "bar"}.get(self.type, "line")
             shown = "gray" if self.type in FILLED else "black or white"
@@ -947,7 +990,7 @@ class Plot:
                 )
 
         self.frames, self.spots = [], []
-        for number, p in enumerate(self.panels):
+        for p in self.panels:
             a, b = left + p["col"] * (wide + gap), top + p["row"] * (tall + gap)
             self._frame(
                 out,
@@ -963,7 +1006,6 @@ class Plot:
                 slant,
                 band,
                 y_room,
-                f"panel-{self.number}-{number}",
             )
         if legend:
             out.append(draw.tag("g", legend, transform=f"translate({width - legend_wide - 10:.1f} {12 + (24 if whole else 0)})"))
@@ -979,7 +1021,7 @@ class Plot:
         found = draw.number_ticks(side.low, side.high, most)
         return [t for t in found if t[0] == int(t[0])] if side.kind == "count" or side.whole else found
 
-    def _frame(self, out, p, a, b, wide, tall, x_shown, y_shown, x_ticks, y_ticks, slant, band, y_room, name):
+    def _frame(self, out, p, a, b, wide, tall, x_shown, y_shown, x_ticks, y_ticks, slant, band, y_room):
         x, y, c = self.x, self.y, self.colors
         flip = y.kind == "groups"  # the first group goes at the top
 
@@ -997,7 +1039,7 @@ class Plot:
         marks = sorted(
             p["marks"], key=lambda m: (m["shape"] != "area", m["shape"] == "line" and not self.type == "box_plot", m["shape"] == "dot")
         )
-        inside, points = [], []
+        inside, points, words = [], [], []
         for px, py, at in p.get("points", []):
             points += self._points(across(px), upward(py), at)
             self.spots.append((across(px), upward(py), self.rows[at] + 1))
@@ -1023,6 +1065,10 @@ class Plot:
                         stroke_dasharray=draw.DASHES[m.get("dash", 0)],
                     )
                 )
+                if m.get("text"):
+                    top = int(np.argmax(m["y"]))
+                    edge = {"stroke": c["surface"], "stroke_width": 3, "paint_order": "stroke"}
+                    words.append(draw.write(across(m["x"][top]), upward(m["y"][top]) + 3, m["text"], 10, m["stroke"], bold=True, **edge))
                 if self.selection and m.get("tip"):
                     inside.append(
                         draw.tag("path", d=d, fill="none", stroke="transparent", stroke_width=14, data_tip=m["tip"], data_rows=m["rows"])
@@ -1038,8 +1084,10 @@ class Plot:
                         **self._live(m),
                     )
                 )
+        # its place is in its name, because graphs on the same page share their names
+        name = f"panel-{self.number}-{len(self.frames)}-" + "-".join(f"{t:.1f}" for t in (a, b, wide, tall)).replace(".", "_")
         out.append(draw.tag("defs", draw.tag("clipPath", draw.tag("rect", x=a - 5, y=b - 5, width=wide + 10, height=tall + 10), id=name)))
-        out.append(draw.tag("g", "".join(inside), clip_path=f"url(#{name})"))
+        out.append(draw.tag("g", "".join(inside + words), clip_path=f"url(#{name})"))
         out.append(draw.tag("path", d=f"M{a:.1f} {b:.1f}v{tall:.1f}h{wide:.1f}", fill="none", stroke=c["axis"]))
 
         last = -math.inf
@@ -1137,6 +1185,8 @@ class Plot:
         for kind, title, lines in self.keys:
             if not (kind == "shape" and self.radius < 3 and self.type == "points"):
                 found.append((kind, *self._names(kind, title, lines)))
+        if self.added and self.added.kinds:
+            found.append(self.added.legend(self, self.overlay is not None))
         return found
 
     def _scale(self, title, stops, low, high):
@@ -1251,6 +1301,7 @@ class Drawing:
                 raise StatError(f"There can be {MOST_SEPARATE} separate graphs, and these columns make {len(pairs)}. Choose fewer.")
         self.across = len(x) if x and y else 0  # graphs in a row: one for each x column, or as many as look well
         self.plots = [Plot(table, s, a, b, selection, dark, i) for i, (a, b) in enumerate(pairs)]
+        self.plots[0].added, self.side = graph.added, graph.side
         self.notes, self.details = [], []
 
     def _columns(self, table, setting):
@@ -1283,7 +1334,9 @@ class Drawing:
         out = [draw.tag("rect", x=0, y=0, width=width, height=height, fill=colors["surface"])]
         title = s["title"]
         name = ", ".join(p.name for p in plots) if title is None else str(title)
-        if len(plots) == 1:
+        if self.side:
+            out += self._beside(width, height, name)
+        elif len(plots) == 1:
             out.append(plots[0].contents(width, height, plots[0].legend(), name))
         else:
             out += self._several(width, height, "" if title is None else str(title), colors)
@@ -1299,6 +1352,28 @@ class Drawing:
             role="img",
             aria_label=f"{self.type.replace('_', ' ')}: {name or ', '.join(p.name for p in plots)}, {rows:,} rows",
         )
+
+    def _beside(self, width, height, name):
+        """One plot, and a panel to its right with curves that share its y axis."""
+        plot, side = self.plots[0], self.side
+        lines = side.draw(plot)
+        legend, wide = lay_out(plot.legend() + [side.legend(plot, True)], height - 24)
+        room = width - wide - side.wide - 24
+        out = [plot.contents(room, height, [], name)]
+        frame, y, colors = plot.frames[0], plot.y, plot.colors
+        left, top, tall = float(room), frame["top"], frame["height"]
+        most, inside = max([float(line["x"].max()) for line in lines], default=1) or 1, []
+        for line in lines:
+            fill, dash = side.look(plot, line["group"], line["kind"])
+            xs, ys = left + line["x"] / most * (side.wide - 10), top + (y.high - line["y"]) / (y.high - y.low) * tall
+            inside.append(draw.tag("path", d=draw.path(xs, ys), fill="none", stroke=fill, stroke_width=2,
+                                   stroke_linejoin="round", stroke_dasharray=draw.DASHES[dash]))
+        return out + [
+            *inside,
+            draw.tag("path", d=f"M{left:.1f} {top:.1f}v{tall:.1f}h{side.wide:.1f}", fill="none", stroke=colors["axis"]),
+            draw.write(left + side.wide / 2, height - 9, "density", 12, colors["quiet"]),
+            draw.tag("g", legend, transform=f"translate({width - wide - 10:.1f} 12)"),
+        ]
 
     def _gather(self):
         """The notes and details of every plot. A note that all of them have is given once."""

@@ -45,6 +45,40 @@ Excluded rows are left out. So are rows with a missing value, and the report say
 
 **Compare the mean with** (`test_mean`) tests whether the mean could be a number that you give, with a t test.
 
+### Fitting distributions
+
+**Fit distributions** (`distributions`) fits the distributions that you choose to each continuous column, tests how well each one
+fits, and ranks them with the best fit first. Press **All** (`"all"`) to compare all of them.
+
+| Distribution | In a script | For |
+| --- | --- | --- |
+| Normal, Student's t, Logistic | `"normal"`, `"students_t"`, `"logistic"` | Any values. The last two have heavier tails than the normal |
+| Smallest and Largest extreme value | `"smallest_extreme_value"`, `"largest_extreme_value"` | Any values, with a long tail on the left or on the right |
+| Exponential, Gamma, Lognormal, Weibull | `"exponential"`, `"gamma"`, `"lognormal"`, `"weibull"` | Values above 0 |
+| Beta | `"beta"` | Values between 0 and 1 |
+| Smooth (kernel density) | `"smooth"` | Any values. It takes the shape of the data, so it isn't tested or ranked |
+
+```fly
+penguins = open("penguins.csv")
+a = penguins.one_variable_analysis("bill_depth_mm", distributions: {"normal", "weibull", "gamma", "smooth"})
+best = a.output_table("Fitted distributions")
+print(best.column_values("distribution"), round(best.column_values("anderson_darling"), 3))
+print(a.output_table("Estimates of the distributions").column_values("parameter"))
+```
+
+```output
+{"Weibull", "Normal", "Gamma"} {1.733, 2.922, 3.666}
+{"shape", "scale", "mean", "sd", "shape", "scale"}
+```
+
+- **Anderson-Darling** is the distance between the distribution and the data. The smallest is ranked first.
+- **p value** tests whether the data could come from the distribution. Below 0.05 is usually taken to mean that they don't. With
+  many rows, or values that were rounded a lot, even a good fit can have a small p value, so look at the graph as well. The
+  smallest p value that can be shown is 0.0005.
+- **AICc** also measures the fit, but counts against distributions with more parameters. Smaller is better. It can put them in
+  another order.
+- The graph shows the three that fit best, and the smooth curve if you chose it. With an overlay, each group gets a panel.
+
 ## Two variables
 
 **Y** is the column to explain, and **X** the one that may explain it. Both can hold several columns, and then every Y is
@@ -100,6 +134,44 @@ If Y has more than two groups and X is continuous, swap them to compare the mean
 
 With two groups, the pair is compared with Welch's t test, or with the t test for equal variances. If the values of a
 group don't vary at all, its mean can be compared only with equal variances.
+
+### The distribution of each group
+
+**When comparing means, fit distributions** (`distributions`) fits distributions to the values of each group. A panel beside the box
+plots shows the one that fits each group best, and the smooth curve with dashes if you chose it. The tables rank and test the
+distributions for each group, as for one variable. With an overlay, each group of the overlay gets a graph of its own. X can have
+up to 12 groups.
+
+### Curves and contours
+
+**When Y and X are continuous, fit** (`fits`) chooses what is drawn through the points. Choose as many as you like:
+
+| Fit | In a script | What it is |
+| --- | --- | --- |
+| Line | `"line"` | A straight line. This is chosen to begin with |
+| Quadratic, Cubic, Quartic, Quintic | `"quadratic"`, `"cubic"`, `"quartic"`, `"quintic"` | A polynomial with powers up to 2, 3, 4 or 5 |
+| Smoothing spline | `"spline"` | A smooth curve that follows the points. How smooth it is comes from the data |
+| Bivariate normal | `"bivariate_normal"` | Ellipses that would hold 50%, 75%, 90% and 95% of the rows if both columns came from normal distributions together |
+| Kernel density | `"kernel_density"` | Contours around the places with the most points, which hold 50%, 75%, 90% and 95% of the rows |
+
+```fly
+penguins = open("penguins.csv")
+a = penguins.two_variable_analysis("body_mass_g", x: "flipper_length_mm", fits: {"line", "quadratic", "spline"})
+fit = a.output_table("Fit")
+print(fit.column_values("fit"), round(fit.column_values("adjusted_r_squared"), 3))
+```
+
+```output
+{"Line", "Quadratic", "Smoothing spline"} {0.758, 0.774, 0.779}
+```
+
+- The table **Fit** has a row for each curve, so that they can be compared. The adjusted R squared counts against curves with more
+  parameters.
+- The powers of a polynomial are taken of the distance from the mean of X, which the equation shows, so the intercept is the height
+  of the curve there. The test of the highest power says whether the curve is better than one with a power less.
+- Each curve has a graph of its residuals. When a single polynomial is chosen, the graph shows its 95% confidence band.
+- **Rows inside the contours** compares the percent of the rows inside each ellipse with what it should be. If they are far apart,
+  the bivariate normal distribution doesn't suit the data.
 
 ## Overlay: the same analysis for each group
 
@@ -163,6 +235,12 @@ If the analysis had several columns, the rows of all of them are in the table, a
 | Interval of a percent | Wilson's method, without a continuity correction |
 | Quantiles | Linear interpolation, the default in R (type 7) |
 | Line of fit | Least squares. The residual sd divides by n - 2 |
+| Distributions | Maximum likelihood, so the sd of the normal distribution divides by n. Intervals are Wald intervals, worked out for the logarithm of parameters that must be above 0 |
+| Goodness of fit | Anderson-Darling statistic. The p value comes from 2000 samples (of up to 100 values) drawn from the fitted distribution, each fitted again. They are always the same samples, so the p value doesn't change |
+| Smooth curve | Normal kernel, with Silverman's rule for the bandwidth, the default in R |
+| Smoothing spline | Natural cubic smoothing spline. Generalized cross-validation chooses the smoothness, with at most half as many parameters as X has different values |
+| Contours of the bivariate normal | From the means, sds and correlation, and the chi-square distribution with 2 degrees of freedom |
+| Kernel density in two directions | Normal kernel, with the normal reference rule for each bandwidth. The height of a contour is the density that its percent of the rows exceed |
 | Pairs of means | The studentized range distribution, by numerical integration |
 | Test of independence | Pearson's chi-square, without a continuity correction. For two groups by two, Fisher's exact test as well |
 | Logistic regression | Maximum likelihood. The model has a likelihood ratio test, and the estimates have Wald tests and intervals |

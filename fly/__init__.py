@@ -19,7 +19,7 @@ from .table import Table
 from .values import MISSING_WORDS as _MISSING_WORDS
 from .workspace import Workspace
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"
 __all__ = ["open", "table", "run", "sample", "report", "StatError", "Graph", "Report", "Table", "Workspace"]
 
 

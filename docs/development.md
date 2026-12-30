@@ -71,6 +71,8 @@ command in the group "Analyses" that gives a `Report`, and add it to `ANALYSES` 
 | Decision | Reason |
 | --- | --- |
 | The measures of the columns decide the analysis | There is nothing to look up or choose between |
+| `fitting.py` (distributions) and `curves.py` (curves and contours) fit many samples or plain arrays, and know nothing of reports | The arithmetic can be tested alone, and p values by simulation are quick |
+| What was fitted is drawn by an `Added`, which an analysis puts on a graph | GraphIt stays simple, and the graphs of a report still look like it |
 | Overlay does the whole analysis again for each group, and puts the tables together (`Overlay.each`) | Every analysis gets it without any code of its own |
 | Intervals are always 95% | One setting fewer, and the usual choice |
 | Variances may differ unless you say otherwise | Welch's tests are right either way, and lose little when the variances are equal |

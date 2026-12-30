@@ -980,6 +980,32 @@ def test_two_variables(page, penguins, tmp_path):
     expect(page.locator("#analysis-columns").get_by_role("button", name="Y: body_mass_g", exact=True)).to_have_attribute("aria-pressed", "false")
 
 
+def test_fits_in_analyses(page, penguins):
+    from fly import analysis, fitting
+    choices = page.evaluate("[DISTRIBUTIONS, FITS]")
+    assert choices == [[*([d.name, d.heading] for d in fitting.DISTRIBUTIONS.values()), ["smooth", analysis.SMOOTH]], [list(x) for x in analysis.FITS.items()]]
+    press(page, "One variable", "#toolbar")
+    use(page, "Analyze", "body_mass_g")
+    press(page, "Gamma", "#analysis-settings")
+    analysis_code(page, 'penguins.one_variable_analysis("body_mass_g", distributions: "gamma")')
+    press(page, "Normal", "#analysis-settings")
+    analysis_code(page, 'penguins.one_variable_analysis("body_mass_g", distributions: {"normal", "gamma"})')
+    press(page, "All", "#analysis-settings")
+    analysis_code(page, 'penguins.one_variable_analysis("body_mass_g", distributions: "all")')
+    expect(page.locator("#report")).to_contain_text("Fitted distributions")
+    press(page, "None", "#analysis-settings")
+    analysis_code(page, 'penguins.one_variable_analysis("body_mass_g")')
+    press(page, "Two variables", "#toolbar")
+    use(page, "Y", "body_mass_g")
+    use(page, "X", "bill_length_mm")
+    press(page, "Cubic", "#analysis-settings")
+    analysis_code(page, 'penguins.two_variable_analysis("body_mass_g", x: "bill_length_mm", fits: {"line", "cubic"})')
+    press(page, "Line", "#analysis-settings")
+    analysis_code(page, 'penguins.two_variable_analysis("body_mass_g", x: "bill_length_mm", fits: "cubic")')
+    press(page, "Cubic", "#analysis-settings")
+    analysis_code(page, 'penguins.two_variable_analysis("body_mass_g", x: "bill_length_mm", fits: {})')
+
+
 def test_overlay_in_analyses(page, penguins):
     press(page, "Two variables", "#toolbar")
     use(page, "Y", "body_mass_g")
@@ -1030,6 +1056,12 @@ def test_the_controls_of_analyses_never_change(page, penguins):
                 assert page.evaluate(controls) == before
         report, asked = page.locator("#report").inner_html(), []
         page.on("request", lambda r, asked=asked: asked.append(r.url) if "draw_report" in r.url else None)
+        for setting in page.locator("#analysis-settings button").all():
+            setting.click()
+            until(page, "(reportKey || reportWrong) && !busy")
+            assert page.evaluate(controls) == before
+        report = page.locator("#report").inner_html()
+        asked.clear()
         for button in page.locator("#analysis-columns button, #analysis-settings button").all():
             button.hover()
             button.focus()
