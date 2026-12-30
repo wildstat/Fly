@@ -3,6 +3,7 @@ import shutil
 import threading
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
@@ -78,6 +79,17 @@ def test_mistakes(api):
     api("tables/t/sort_rows", [1], expect=400)
     api("run", {}, expect=400)
     api("files?folder=/no/such/place", expect=400)
+
+
+def test_looking_for_files(api, tmp_path):
+    (tmp_path / "inside").mkdir()
+    (tmp_path / "x.csv").write_text("a\n1\n")
+    found = api("files?folder=" + quote(str(tmp_path)))
+    assert found["folders"] == ["inside"] and found["files"] == [{"name": "x.csv", "bytes": (tmp_path / "x.csv").stat().st_size}]
+    places = api("places")
+    assert places[0]["folder"] == str(Path.home().resolve()) and len(places) >= 2
+    for place in places[:2]:
+        assert api("files?folder=" + quote(place["folder"]))["folder"] == place["folder"]
 
 
 def test_only_this_computer_with_the_token_is_answered(api):

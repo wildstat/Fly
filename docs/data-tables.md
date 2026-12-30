@@ -78,12 +78,21 @@ its values. It tells you about any decision you may want to check:
   treated the same way in a file with semicolons between the values. Fly tells you which columns had a decimal comma, and
   which it kept as text.
 
-**Open** starts in the folder that a file was last opened from, even after you quit Fly. If that folder is gone, it starts
+**Open** shows a tree of the folders on your computer and the files in them that Fly can open.
+
+- Press a folder to go to it and see what is in it. Press its arrow to close it again.
+- Press a file to choose it, then press **Open**. A double click opens it at once.
+- To go straight to a folder, write its path in the Folder box and press **Go**.
+- On the keyboard, the up and down arrows move through the tree, right opens a folder, left closes it, and Enter opens a file.
+
+Folders whose names start with a point are left out of the tree. To see one, write its path in the Folder box.
+
+The tree starts in the folder that a file was last opened from, even after you quit Fly. If that folder is gone, it starts
 in the folder Fly was started from.
 
-To choose the decimal mark yourself, press **Point: 1.5** or **Comma: 1,5** before the file in the Open panel, or use the
-`decimal_mark` setting: `open("prices.csv", decimal_mark: ",")`. Fly itself always shows, reads and saves numbers with a
-decimal point, so write `1.5` when you type or paste into a table.
+To choose the decimal mark yourself, press **Point: 1.5** or **Comma: 1,5** in the Open panel before you press
+**Open**, or use the `decimal_mark` setting: `open("prices.csv", decimal_mark: ",")`. Fly itself always shows, reads and
+saves numbers with a decimal point, so write `1.5` when you type or paste into a table.
 
 These words stand for missing: an empty cell, `NA`, `N/A`, `NaN`, `NULL` and `.`. Use the `missing` setting of `open` if
 your data use others, or use one of these as a real value.

@@ -532,27 +532,126 @@ const field = (label, input) => [h("h3", {}, label), h("div", { className: "row"
 const text = (value, label) => h("input", { value, "aria-label": label });
 const done = made => { if (made !== undefined) { panel = "column"; draw(); } };
 
+/* A tree of the folders on this computer and the files in them that Fly can open. Each folder is read when it is opened.
+   choose(folder, file) is told what was picked, with no file for a folder. open(file) is told of a double click or Enter. */
+function folderTree({ choose, open }) {
+  const box = h("div", { className: "tree", role: "tree", "aria-label": "Files" }, "Looking...");
+  const same = (a, b) => a.normalize().toLowerCase() === b.normalize().toLowerCase();
+  const steps = path => path.split(separator).filter(Boolean);
+  let separator = "/", places = [], picked = null, latest = 0;
+
+  function item(name, path, parent, bytes) {
+    const n = { name, path, parent, folder: bytes === undefined, items: [], read: false, isOpen: false };
+    n.row = h("div", { className: "item", title: path, style: `padding-left:${4 + 14 * (parent ? parent.level + 1 : 0)}px` },
+      h("span", { className: "arrow", onclick: e => { if (!n.folder) return; e.stopPropagation(); pick(n); attempt(() => n.isOpen ? shut(n) : expand(n)); } }, n.folder ? "▸" : ""),
+      h("span", { className: n.folder ? "name folder" : "name" }, name), n.folder ? null : h("small", {}, size(bytes)));
+    n.row.addEventListener("click", () => { pick(n); if (n.folder) attempt(() => expand(n)); });
+    n.row.addEventListener("dblclick", () => { if (!n.folder) open(n.path); });
+    n.level = parent ? parent.level + 1 : 0;
+    n.group = h("div", { role: "group", hidden: true });
+    n.box = h("div", { role: "treeitem", tabIndex: -1, "aria-label": name, "aria-level": n.level + 1, "aria-selected": false }, n.row, n.group);
+    if (n.folder) n.box.setAttribute("aria-expanded", false);
+    n.box.item = n;
+    return n;
+  }
+  const inside = (parent, name, bytes) =>
+    item(name, parent.path + (parent.path.endsWith(separator) ? "" : separator) + name, parent, bytes);
+
+  function pick(n, focus = true) {
+    if (picked) { picked.box.setAttribute("aria-selected", false); picked.box.tabIndex = -1; }
+    picked = n; latest++;   // picking something ends any search still going on
+    n.box.setAttribute("aria-selected", true); n.box.tabIndex = 0;
+    if (focus) n.box.focus({ preventScroll: true });
+    n.row.scrollIntoView({ block: "nearest" });
+    choose(n.folder ? n.path : n.parent.path, n.folder ? null : n.path);
+  }
+
+  function shut(n) {
+    n.isOpen = false; n.group.hidden = true; n.box.setAttribute("aria-expanded", false); n.row.firstChild.textContent = "▸";
+  }
+  function unfold(n) {
+    n.isOpen = true; n.group.hidden = false; n.box.setAttribute("aria-expanded", true); n.row.firstChild.textContent = "▾";
+  }
+  function fill(n, found) {
+    n.items = [...found.folders.map(x => inside(n, x)), ...found.files.map(x => inside(n, x.name, x.bytes))];
+    n.read = true;
+    n.group.replaceChildren(...n.items.length ? n.items.map(x => x.box)
+      : [h("p", { style: `padding-left:${22 + 14 * (n.level + 1)}px` }, "No folders, and no files that Fly can open.")]);
+  }
+  /* Opening a folder reads it again, so that new files are there. */
+  async function expand(n) {
+    if (n.isOpen) return;
+    const found = await look(n.path);
+    if (n.isOpen) return;
+    fill(n, found); unfold(n);
+  }
+
+  /* Open every folder on the way to this one. A folder on the way that may not be looked in shows only the next step. */
+  async function goTo(folder) {
+    const turn = ++latest;
+    const [found, all] = await Promise.all([folder === undefined ? api("files") : look(folder), places.length ? null : api("places")]);
+    if (turn !== latest) return;
+    separator = found.separator;
+    if (all) { places = all.map(p => item(p.name, p.folder)); box.replaceChildren(...places.map(p => p.box)); }
+    const way = steps(found.folder);
+    const holds = p => { const s = steps(p.path); return s.length <= way.length && s.every((x, i) => same(x, way[i])); };
+    let n = places.find(holds);
+    if (!n) { n = item(found.folder, found.folder); places.push(n); box.append(n.box); }
+    for (const name of way.slice(steps(n.path).length)) {
+      if (!n.read) {
+        const there = await look(n.path).catch(() => ({ folders: [], files: [] }));
+        if (turn !== latest) return;
+        fill(n, there);
+      }
+      let next = n.items.find(x => x.folder && x.name === name) ?? n.items.find(x => x.folder && same(x.name, name));
+      if (!next) { next = inside(n, name); if (!n.items.length) n.group.replaceChildren(); n.items.unshift(next); n.group.prepend(next.box); }
+      unfold(n); n = next;
+    }
+    fill(n, found); unfold(n); pick(n, false);
+    n.row.scrollIntoView({ block: "center" });
+  }
+  const look = path => api("files?folder=" + encodeURIComponent(path));
+
+  box.addEventListener("keydown", e => {
+    const n = e.target.item;
+    if (!n || e.metaKey || e.ctrlKey || e.altKey) return;
+    const shown = [...box.querySelectorAll("[role=treeitem]")].filter(x => x.offsetParent), i = shown.indexOf(n.box);
+    const step = { ArrowDown: shown[i + 1], ArrowUp: shown[i - 1], Home: shown[0], End: shown.at(-1) };
+    if (e.key in step) { if (step[e.key]) pick(step[e.key].item); }
+    else if (e.key === "ArrowRight") { if (n.isOpen) { if (n.items.length) pick(n.items[0]); } else if (n.folder) attempt(() => expand(n)); }
+    else if (e.key === "ArrowLeft") { if (n.isOpen) shut(n); else if (n.parent) pick(n.parent); }
+    else if (e.key === "Enter") { if (n.folder) attempt(() => expand(n)); else open(n.path); }
+    else return;
+    e.preventDefault();
+  });
+  return { box, goTo };
+}
+
+const size = bytes => bytes < 1000 ? `${bytes} bytes` : bytes < 1e6 ? `${Math.round(bytes / 1000)} KB` : `${(bytes / 1e6).toFixed(1)} MB`;
+
 const PANELS = {
   open() {
-    const box = h("div", { className: "files" }, "Looking...");
     const marks = { auto: "Decide from the file", ".": "Point: 1.5", ",": "Comma: 1,5" };
-    let mark = "auto";
-    const look = folder => attempt(async () => {
-      const f = await api("files" + (folder ? "?folder=" + encodeURIComponent(folder) : ""));
-      const go = name => f.folder + (f.folder.endsWith(f.separator) ? "" : f.separator) + name;
-      state.folder = f.folder;
-      const path = text(f.folder, "Folder");
-      path.addEventListener("keydown", e => { if (e.key === "Enter") look(path.value); });
-      box.replaceChildren(h("div", { className: "row" }, path, h("button", { style: "width:auto", onclick: () => look(path.value) }, "Go")),
-        h("h3", {}, "Files"), ...f.files.map(x => h("button", { onclick: () => open(go(x.name), mark) }, x.name)),
-        f.files.length ? "" : h("p", {}, "No .csv, .tsv, .txt or .flytable files here."),
-        h("h3", {}, "Folders"), h("button", { onclick: () => look(f.parent) }, "Up one folder"),
-        ...f.folders.map(x => h("button", { onclick: () => look(go(x)) }, x + f.separator)),
-        h("h3", {}, "Sample data"), h("button", { onclick: () => open(f.sample + f.separator + "penguins.csv") }, "penguins.csv (344 penguins)"));
+    let mark = "auto", file = null;
+    const path = text("", "Folder"), name = h("span", {}, "Open");
+    const button = h("button", { type: "button", className: "main", disabled: true, onclick: () => open(file, mark) }, name);
+    const tree = folderTree({
+      choose(folder, chosen) {
+        path.value = state.folder = folder; file = chosen;
+        button.disabled = !file;
+        name.textContent = file ? `Open ${file.slice(folder.length).replace(/^[/\\]/, "")}` : "Open";
+      },
+      open: file => open(file, mark),
     });
-    look();   // starts where a file was last opened from
-    return [h("h2", {}, "Open a file"), h("h3", {}, "Decimal mark"), options(Object.keys(marks), mark, x => { mark = x; }, { label: x => marks[x] }),
-      h("h3", {}, "Folder"), box];
+    const go = () => attempt(() => tree.goTo(path.value));
+    path.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+    attempt(() => tree.goTo());   // starts where a file was last opened from
+    return [h("div", { className: "open" }, h("h2", {}, "Open a file"),
+      h("h3", {}, "Folder"), h("div", { className: "row" }, path, h("button", { type: "button", onclick: go }, "Go")),
+      tree.box,
+      h("h3", {}, "Decimal mark"), options(Object.keys(marks), mark, x => { mark = x; }, { label: x => marks[x] }),
+      h("div", { className: "do" }, button, " ", h("button", { type: "button", onclick: () => { panel = "column"; draw(); } }, "Cancel")),
+      h("h3", {}, "Sample data"), h("div", {}, h("button", { type: "button", onclick: openSample }, "penguins.csv (344 penguins)")))];
   },
   save() {
     let kind = ".flytable";
@@ -731,6 +830,7 @@ function drawPanel() {
   const key = panel === "open" ? "open" : panel === "column" ? JSON.stringify(["column", current, t?.version, t && v().columns[0]])
     : JSON.stringify([panel, current, t.selected, t.columns.map(c => c.name), state.tables.length]);
   if (key === panelKey) return;
+  $("panel").classList.toggle("wide", panel === "open");
   const spot = panelKey.split(",").slice(0, 2).join() === key.split(",").slice(0, 2).join() ? $("panel").scrollTop : 0;
   panelKey = key;
   if (!t && panel === "column") $("panel").replaceChildren(h("h2", {}, "Settings"), h("p", {}, "Open a table to see its columns' settings here."));

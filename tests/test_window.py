@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import sys
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
@@ -48,6 +49,11 @@ def penguins(page, server):
     page.get_by_text("Open the sample data").click()
     expect(cell(page, 1, 0)).to_have_text("Adelie")
     return server.session.workspace.tables[0]
+
+
+def pick(page, name):
+    """The line for a folder or file in the tree of the Open panel."""
+    return page.locator(".tree").get_by_role("treeitem", name=name, exact=True).locator("> .item")
 
 
 def cell(page, row, col):
@@ -250,7 +256,7 @@ def test_save_open_and_replace(page, penguins, tmp_path):
     press(page, "Open", "#toolbar")
     page.locator("#panel").get_by_label("Folder").fill(str(tmp_path))
     press(page, "Go", "#panel")
-    press(page, "penguins.flytable", "#panel")
+    pick(page, "penguins.flytable").dblclick()
     expect(page.locator("#tables")).to_contain_text("penguins 2")
 
 
@@ -330,7 +336,7 @@ def test_choosing_the_decimal_mark(page, server, tmp_path):
         page.locator("#panel").get_by_label("Folder").fill(str(tmp_path))
         press(page, "Go", "#panel")
         press(page, mark, "#panel")
-        press(page, "prices.csv", "#panel")
+        pick(page, "prices.csv").dblclick()
         expect(page.locator("#tables")).to_contain_text(f"prices {i + 1}" if i else "prices")
         expect(cell(page, 1, 0)).to_have_text(shown)
         if mark.startswith("Decide"):
@@ -349,8 +355,97 @@ def test_open_starts_in_the_last_folder(page, server, tmp_path):
     press(page, "Open", "#toolbar")
     page.locator("#panel").get_by_label("Folder").fill(str(tmp_path))
     press(page, "Go", "#panel")
-    press(page, "x.csv", "#panel")
+    pick(page, "x.csv").dblclick()
     expect(cell(page, 1, 0)).to_have_text("1")
     press(page, "Open", "#toolbar")
     expect(page.locator("#panel").get_by_label("Folder")).to_have_value(str(tmp_path.resolve()))
-    expect(page.locator("#panel").get_by_role("button", name="x.csv")).to_be_visible()
+    expect(page.locator("#panel").get_by_role("treeitem", name="x.csv")).to_be_visible()
+
+
+@pytest.fixture
+def folders(page, tmp_path):
+    """The Open panel, showing a folder with folders in it."""
+    top = tmp_path / "study"
+    for name in ("trial one/week 1", "trial two", ".hidden"):
+        (top / name).mkdir(parents=True)
+    (top / "all.csv").write_text("a\n1\n")
+    (top / "notes.pdf").write_text("")
+    (top / "trial one/week 1/visits.csv").write_text("a\n7\n")
+    (top / ".hidden/secret.csv").write_text("a\n3\n")
+    press(page, "Open", "#toolbar")
+    page.locator("#panel").get_by_label("Folder").fill(str(top))
+    press(page, "Go", "#panel")
+    expect(pick(page, "study")).to_be_visible()
+    return top.resolve()
+
+
+def test_going_through_the_folder_tree(page, folders):
+    where, button = page.locator("#panel").get_by_label("Folder", exact=True), page.locator("#panel .do .main")
+    expect(where).to_have_value(str(folders))
+    expect(pick(page, "all.csv")).to_be_visible()
+    expect(page.locator(".tree")).not_to_contain_text("notes.pdf")
+    expect(page.locator(".tree")).not_to_contain_text(".hidden")
+    expect(button).to_be_disabled()
+    pick(page, "trial one").click()
+    expect(where).to_have_value(str(folders / "trial one"))
+    pick(page, "week 1").click()
+    pick(page, "visits.csv").click()
+    expect(where).to_have_value(str(folders / "trial one" / "week 1"))
+    expect(button).to_have_text("Open visits.csv")
+    pick(page, "trial two").click()
+    expect(page.locator(".tree")).to_contain_text("No folders, and no files that Fly can open.")
+    expect(button).to_be_disabled()
+    pick(page, "trial one").locator(".arrow").click()
+    expect(pick(page, "week 1")).to_be_hidden()
+    (folders / "trial one" / "new.csv").write_text("a\n9\n")
+    pick(page, "trial one").locator(".arrow").click()
+    pick(page, "new.csv").click()
+    button.click()
+    expect(cell(page, 1, 0)).to_have_text("9")
+
+
+def test_the_folder_tree_on_the_keyboard(page, folders):
+    pick(page, "study").click()
+    page.keyboard.press("ArrowRight")
+    expect(page.locator(".tree :focus")).to_have_attribute("aria-label", "trial one")
+    page.keyboard.press("ArrowRight")
+    expect(pick(page, "week 1")).to_be_visible()
+    page.keyboard.press("ArrowLeft")
+    expect(pick(page, "week 1")).to_be_hidden()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowDown")
+    expect(page.locator("#panel .do .main")).to_have_text("Open all.csv")
+    page.keyboard.press("ArrowLeft")
+    expect(page.locator(".tree :focus")).to_have_attribute("aria-label", "study")
+    pick(page, "all.csv").click()
+    page.keyboard.press("Enter")
+    expect(cell(page, 1, 0)).to_have_text("1")
+
+
+def test_the_folder_tree_shows_a_hidden_folder_asked_for(page, folders):
+    page.locator("#panel").get_by_label("Folder", exact=True).fill(str(folders / ".hidden"))
+    page.keyboard.press("Enter")
+    expect(pick(page, "secret.csv")).to_be_visible()
+    expect(pick(page, "trial one")).to_be_visible()
+
+
+def test_a_folder_that_cannot_be_looked_in(page, folders):
+    shutil.rmtree(folders / "trial two")
+    pick(page, "trial two").click()
+    expect(page.locator("#message")).to_contain_text("Can't look in")
+    expect(pick(page, "all.csv")).to_be_visible()
+
+
+def test_the_folder_tree_when_the_way_there_is_private(page, tmp_path):
+    (tmp_path / "x.csv").write_text("a\n1\n")
+    parent = str(tmp_path.resolve().parent)
+
+    def refuse(route):
+        asked = parse_qs(urlparse(route.request.url).query).get("folder", [""])[0]
+        route.fulfill(status=400, json={"error": "Can't look in it."}) if asked == parent else route.continue_()
+    page.route("**/api/files*", refuse)
+    press(page, "Open", "#toolbar")
+    page.locator("#panel").get_by_label("Folder", exact=True).fill(str(tmp_path))
+    press(page, "Go", "#panel")
+    expect(pick(page, "x.csv")).to_be_visible()
+    expect(page.locator("#message")).to_be_hidden()
