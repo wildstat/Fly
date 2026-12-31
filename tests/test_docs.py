@@ -51,11 +51,12 @@ def test_links_work():
 
 
 def test_license_goes_with_the_install():
-    about = importlib.metadata.metadata("fly-stats")
-    assert about["License-Expression"] == "Apache-2.0"
+    # Run from the repository, Python also finds the build's leftover .egg-info, which holds no license files.
+    found = importlib.metadata.distributions(name="fly-stats")
+    installed = next(d for d in found if d.read_text("METADATA"))
+    assert installed.metadata["License-Expression"] == "Apache-2.0"
     for name in ["LICENSE", "NOTICE"]:
-        installed = importlib.metadata.distribution("fly-stats").read_text(f"licenses/{name}")
-        assert installed == (ROOT / name).read_text(encoding="utf-8")
+        assert installed.read_text(f"licenses/{name}") == (ROOT / name).read_text(encoding="utf-8")
 
 
 def test_install_steps_name_this_version():
