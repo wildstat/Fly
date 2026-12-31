@@ -43,6 +43,20 @@
       </div>
     </div>
   </section>
+  <section id="analysis" aria-label="Analysis" hidden>
+    <div id="analysis-side">
+      <div id="analysis-columns"><table><caption>Press to use a column, and again to take it off. Overlay takes one, the others several.</caption><thead></thead><tbody></tbody></table></div>
+    </div>
+    <div id="analysis-main">
+      <div id="analysis-settings"></div>
+      <div id="report" tabindex="0" role="region" aria-label="Report"></div>
+      <div id="report-save">
+        <label for="analysis-code">Code</label> <input id="analysis-code" readonly> <button type="button" id="copy-analysis">Copy code</button>
+        <label for="report-path">Save as</label> <input id="report-path" spellcheck="false">
+        <button type="button" id="save-html">Save web page</button> <button type="button" id="save-markdown">Save Markdown</button>
+      </div>
+    </div>
+  </section>
 </main>
 <footer>
   <section aria-label="Script">
@@ -63,6 +77,7 @@
 <div id="graph-tip" role="tooltip" hidden></div>
 <script src="/app.js"></script>
 <script src="/graph.js"></script>
+<script src="/analysis.js"></script>
 <script src="/llm.js"></script>
 </body>
 </html>

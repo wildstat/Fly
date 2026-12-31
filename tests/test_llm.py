@@ -171,6 +171,8 @@ def test_examples_in_the_instructions_work(tmp_path, monkeypatch):
 @pytest.mark.parametrize("script, reason", [
     ('penguins.save("x.csv")', "saves"),
     ('penguins.graph("species").save("x.svg")', "saves"),
+    ('r = report("a")\nr.add(penguins.one_variable_analysis("sex"))\nr.save("x.md")', "saves"),
+    ('penguins.two_variable_analysis("sex", x: "species").output_table("Counts")', None),
     ('if 1 = 2\n  for i in {1}\n    penguins.save("x.csv")\n  end\nend', "saves"),
     ('penguins.select_rows($penguins.save("x.csv").selected_rows)', "saves"),
     ('function f(a: penguins.save("x.csv"))\n  return 1\nend', "saves"),

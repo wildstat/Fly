@@ -17,13 +17,13 @@ window (fly/gui)  other programs     terminal  batch  Python
                     \                     /
                      commands (table.py, commands.py)
                                   |
-     LLM (llm.py)  graphs (graph.py, draw.py)
-     columns (column.py)  formulas (formula.py)  statistics (stats.py)  files (files.py)
+     LLM (llm.py)  analyses (analysis.py)  reports (report.py)  graphs (graph.py, draw.py)
+     columns (column.py)  formulas (formula.py)  statistics (stats.py, distributions.py)  files (files.py)
 ```
 
 `Table` is the only thing that changes data, and it changes only through methods marked `@command`. The mark gives each
 command its help, its undo, its line in the script, and its address in the API. So to add a command, write one method with a
-docstring, add a button to `fly/gui/app.js`, add tests, and run `python tools/write_reference.py`. Tests fail if the
+docstring, add a button to `fly/gui`, add tests, and run `python tools/write_reference.py`. Tests fail if the
 button, the description of a setting or the reference is forgotten.
 
 Columns never change in place. An edit makes a new column, so undo only has to remember the old ones, and a command that
@@ -57,6 +57,33 @@ Rules for GraphIt:
 
 Ask the project owner before changing any of these, or before adding a charting library. `tests/test_window.py` checks them.
 
+## Analyses and reports
+
+`report.py` knows how to hold and write results, and nothing about statistics. An `OutputTable` has a title, columns and exact
+values. Each `OutputColumn` has a name for programs, a heading for people, and a format that decides how its values are
+shown. A `Report` is a list of headings, words, output tables and pictures. It can write itself as text, Markdown and HTML,
+and as data for the API. The window shows the same HTML that is saved.
+
+`analysis.py` holds the analyses. The functions that do the arithmetic, such as `compare_means`, take arrays and give words and
+output tables, so they can be tested without a table of data. To add an analysis, write such a function, call it from a
+command in the group "Analyses" that gives a `Report`, and add it to `ANALYSES` in `gui/analysis.js`.
+
+| Decision | Reason |
+| --- | --- |
+| The measures of the columns decide the analysis | There is nothing to look up or choose between |
+| `fitting.py` (distributions) and `curves.py` (curves and contours) fit many samples or plain arrays, and know nothing of reports | The arithmetic can be tested alone, and p values by simulation are quick |
+| What was fitted is drawn by an `Added`, which an analysis puts on a graph | GraphIt stays simple, and the graphs of a report still look like it |
+| Overlay does the whole analysis again for each group, and puts the tables together (`Overlay.each`) | Every analysis gets it without any code of its own |
+| Intervals are always 95% | One setting fewer, and the usual choice |
+| Variances may differ unless you say otherwise | Welch's tests are right either way, and lose little when the variances are equal |
+| Every pair of groups is compared with allowance for the number of pairs | Leaving that out finds too many differences |
+| A report keeps what it held, but a graph follows its table | A result that changed by itself could not be relied on. The script says if a line would now give other results |
+| The distributions are worked out in Fly itself | SciPy is many times the size of Fly. The tests compare them with published values |
+| Graphs in a report can't be clicked | They are pictures. **Open in GraphIt** gives one that can |
+
+The rules for GraphIt also hold here: columns are chosen with buttons that never change, and the report changes only when a
+button is pressed or a setting is written.
+
 ## LLM
 
 `llm.py` holds the conversation, `llm_providers.py` talks to each company, `llm_keys.py` keeps the keys,
@@ -85,6 +112,8 @@ No test talks to a real LLM. The tests use a made-up provider, and stand-ins for
 ## Limits
 
 - Graphs are saved only as `.svg`. Axes can't yet have their own limits or a log scale.
+- An analysis has one or two columns at a time, and logistic regression two groups. There are no tests of ranks, and no test of
+  whether values are normal.
 - Everything is held in memory. A table of a million rows works; tens of millions may not.
 - Fly can't yet open Excel, JMP, SAS or SPSS files. Save them as `.csv` first.
 - Dates have no time zone, and times are kept to the second.

@@ -8,6 +8,7 @@ class Workspace:
     def __init__(self):
         self.tables = []
         self.log = []
+        self.reports = 0  # how many reports have been given a variable here
         self.last_opened = None  # the path of the last file opened
         self.naming = None  # the variable a script is about to put the next new table in
 
@@ -39,6 +40,13 @@ class Workspace:
     def remove(self, table):
         if table in self.tables:
             self.tables.remove(table)
+
+    def free_report_name(self):
+        """A variable for a report that a script gave no name, for use in the script that is kept."""
+        self.reports += 1
+        while self.variable(f"report_{self.reports}"):
+            self.reports += 1
+        return f"report_{self.reports}"
 
     def check_free(self, name, table):
         if any(t.name == name for t in self.tables if t is not table):

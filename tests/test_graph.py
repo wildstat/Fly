@@ -326,7 +326,7 @@ def test_separate_graphs(penguins):
     assert len(set(ids)) == len(ids) == 6
     # what is drawn is what each graph would be alone
     alone = window(penguins, x="bill_depth_mm", y="flipper_length_mm", color="sex")
-    inside = [e for e in ET.fromstring(made["svg"]).iter() if e.get("id") == "panel-4-0"]
+    inside = [e for e in ET.fromstring(made["svg"]).iter() if e.get("id", "").startswith("panel-4-0-")]
     assert inside and made["frames"][4]["pairs"] == alone["frames"][0]["pairs"]
     assert counted(penguins, window(penguins, x=["species", "island", "body_mass_g"], separate=True)) == 344 * 2 + 342
     assert window(penguins, x="species", separate=True)["svg"] == window(penguins, x="species")["svg"]

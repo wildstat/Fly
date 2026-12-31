@@ -180,3 +180,23 @@ def test_graphs(api, tmp_path):
     assert api("run", {"script": 't.graph("x")'})["graph"]["settings"]["x"] == "x"
     assert "graph" not in api("run", {"script": "1"})
     assert {x["name"] for x in api("commands")["graph_types"]} >= {"points", "bars"}
+
+
+def test_analyses(api, tmp_path):
+    api("tables", {"name": "t", "columns": {"g": ["a", "b", "a", "b"], "x": [1, 2, 3, 5]}})
+    made = api("tables/t/two_variable_analysis", {"y": "x", "x": "g"})["result"]
+    assert made["code"] == 't.two_variable_analysis("x", x: "g")' and made["markdown"].startswith("# Two variable analysis of t")
+    means = next(p for p in made["parts"] if p.get("title") == "Means")
+    assert means["columns"][0] == {"name": "group", "heading": "group"} and means["rows"][0][:3] == ["a", 2, 2]
+    ask = {"analysis": "one_variable_analysis", "settings": {"columns": ["x", "g"]}}
+    drawn = api("tables/t/draw_report", {**ask, "dark": True})
+    assert "#1f232b" in drawn["html"] and drawn["graphs"] == [{"x": "x", "separate": False, "graph_type": "auto", "statistic": "mean", "stacked": False, "bin_width": "auto"},
+                                                             {**drawn["graphs"][0], "graph_type": "box_plot"}, {**drawn["graphs"][0], "x": "g"}]
+    path = tmp_path / "a.md"
+    assert api("tables/t/save_report", {**ask, "path": str(path)}) == {"saved": True} and path.exists()
+    assert api("tables/t/save_report", {**ask, "path": str(path), "replace": False}) == {"saved": False}
+    assert "Send the analysis" in api("tables/t/draw_report", {"analysis": "delete_rows", "settings": {}}, expect=400)["error"]
+    assert "no setting" in api("tables/t/draw_report", {**ask, "path": "x"}, expect=400)["error"]
+    assert api("run", {"script": 't.one_variable_analysis("x")'})["analysis"] == {
+        "table": "t", "analysis": "one_variable_analysis", "settings": {"columns": ["x"], "overlay": None, "test_mean": None, "distributions": None}}
+    assert {c["name"] for c in api("commands")["report_commands"]} >= {"add", "save"}

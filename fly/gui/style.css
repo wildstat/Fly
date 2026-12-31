@@ -108,27 +108,27 @@ pre { flex: 1; overflow: auto; background: var(--surface); border: 1px solid var
 
 #graphit { flex: 1; min-width: 0; display: flex; }
 #graph-side { width: 510px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
-#graph-columns { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; }
-#graph-columns table { border-collapse: collapse; width: 100%; }
-#graph-columns caption { text-align: left; color: var(--quiet); padding-bottom: 4px; }
-#graph-columns th { font-weight: 600; font-size: 11px; padding: 2px 1px; vertical-align: bottom; }
-#graph-columns tbody th { vertical-align: middle; }
-#graph-columns thead tr:first-child th { color: var(--quiet); font-weight: 400; }
-#graph-columns th[scope=row], #graph-columns thead th:first-child { text-align: left; font-size: 13px; font-weight: 400; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#graph-columns tbody tr:hover { background: var(--soft); }
-#graph-columns th.none { color: var(--quiet); }
-#graph-columns td { text-align: center; padding: 2px; border-top: 1px solid var(--soft); }
+#graph-columns, #analysis-columns { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; }
+#graph-columns table, #analysis-columns table { border-collapse: collapse; width: 100%; }
+#graph-columns caption, #analysis-columns caption { text-align: left; color: var(--quiet); padding-bottom: 4px; }
+#graph-columns th, #analysis-columns th { font-weight: 600; font-size: 11px; padding: 2px 1px; vertical-align: bottom; }
+#graph-columns tbody th, #analysis-columns tbody th { vertical-align: middle; }
+#graph-columns thead tr:first-child th, #analysis-columns thead tr:first-child th { color: var(--quiet); font-weight: 400; }
+#graph-columns th[scope=row], #graph-columns thead th:first-child, #analysis-columns th[scope=row], #analysis-columns thead th:first-child { text-align: left; font-size: 13px; font-weight: 400; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#graph-columns tbody tr:hover, #analysis-columns tbody tr:hover { background: var(--soft); }
+#graph-columns th.none, #analysis-columns th.none { color: var(--quiet); }
+#graph-columns td, #analysis-columns td { text-align: center; padding: 2px; border-top: 1px solid var(--soft); }
 #graph-columns td:nth-child(8) { border-left: 1px solid var(--line); }
-#graph-columns .put { display: block; margin: auto; width: 28px; height: 20px; padding: 0; line-height: 18px; }
-#graph-columns .put[aria-pressed=true]::before { content: "✓"; font-weight: 700; }
-#graph-columns .treat { width: 24px; border-radius: 10px; }
+#graph-columns .put, #analysis-columns .put { display: block; margin: auto; width: 28px; height: 20px; padding: 0; line-height: 18px; }
+#graph-columns .put[aria-pressed=true]::before, #analysis-columns .put[aria-pressed=true]::before { content: "✓"; font-weight: 700; }
+#graph-columns .treat, #analysis-columns .treat { width: 24px; border-radius: 10px; }
 #graph-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-#graph-settings { padding: 8px 10px 6px; display: flex; flex-direction: column; gap: 5px; border-bottom: 1px solid var(--line); }
-#graph-settings .rows { display: flex; flex-wrap: wrap; gap: 5px 18px; }
-#graph-settings .row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-#graph-settings .label { color: var(--quiet); font-size: 12px; margin-right: 3px; }
-#graph-settings button { padding: 1px 7px; font-size: 12px; }
-#graph-settings input { width: 150px; padding: 1px 6px; font-size: 12px; }
+#graph-settings, #analysis-settings { padding: 8px 10px 6px; display: flex; flex-direction: column; gap: 5px; border-bottom: 1px solid var(--line); }
+#graph-settings .rows, #analysis-settings .rows { display: flex; flex-wrap: wrap; gap: 5px 18px; }
+#graph-settings .row, #analysis-settings .row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+#graph-settings .label, #analysis-settings .label { color: var(--quiet); font-size: 12px; margin-right: 3px; }
+#graph-settings button, #analysis-settings button { padding: 1px 7px; font-size: 12px; }
+#graph-settings input, #analysis-settings input { width: 150px; padding: 1px 6px; font-size: 12px; }
 #graph-settings .unsuited { color: var(--quiet); border-style: dashed; }
 #graph-settings .unsuited[aria-pressed=true] { background: var(--soft); border-color: var(--line); }
 #graph-settings .now { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -141,8 +141,25 @@ pre { flex: 1; overflow: auto; background: var(--surface); border: 1px solid var
 #graph-facts:empty { display: none; }
 footer.short { height: 128px; }
 footer.short #commands { flex-basis: 28px; }
-#graph-save { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); }
-#graph-save input { flex: 1 1 160px; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+#graph-save, #report-save { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; padding: 6px 10px; border-top: 1px solid var(--line); }
+#graph-save input, #report-save input { flex: 1 1 160px; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+
+#analysis { flex: 1; min-width: 0; display: flex; }
+#analysis-side { width: 440px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+#analysis-columns button.put[data-use] { width: 44px; }
+#analysis-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#report { flex: 1; min-height: 0; overflow: auto; background: var(--surface); padding: 4px 18px 24px; }
+#report h1 { font-size: 17px; margin: 12px 0; }
+#report h2 { font-size: 15px; margin: 26px 0 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+#report .start { padding: 36px 6px; font-size: 14px; }
+#report table { border-collapse: collapse; margin: 14px 0; font-variant-numeric: tabular-nums; }
+#report caption { text-align: left; font-weight: 600; padding-bottom: 3px; }
+#report th { font-weight: 400; color: var(--quiet); font-size: 12px; }
+#report th, #report td { text-align: left; padding: 3px 14px 3px 0; border-bottom: 1px solid var(--soft); }
+#report .n { text-align: right; }
+#report figure { display: inline-block; margin: 8px 12px 8px 0; }
+#report svg { display: block; max-width: 100%; height: auto; }
+#report figure button { font-size: 12px; padding: 1px 7px; margin-top: 4px; }
 
 #llm { width: 440px; flex: none; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-left: 1px solid var(--line); background: var(--page); }
 #llm .row, #llm-settings { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }

@@ -14,12 +14,13 @@ from pathlib import Path as _Path
 from . import language as _language
 from .errors import StatError
 from .graph import Graph
+from .report import Report
 from .table import Table
 from .values import MISSING_WORDS as _MISSING_WORDS
 from .workspace import Workspace
 
-__version__ = "0.6.0"
-__all__ = ["open", "table", "run", "sample", "StatError", "Graph", "Table", "Workspace"]
+__version__ = "0.9.1"
+__all__ = ["open", "table", "run", "sample", "report", "StatError", "Graph", "Report", "Table", "Workspace"]
 
 
 def open(path, name=None, header=True, missing=_MISSING_WORDS, decimal_mark="auto"):
@@ -35,6 +36,11 @@ def table(name, columns=None):
     out = _language.make_table(name, columns)
     out._record(f"{out.variable} = {out.origin}")
     return out
+
+
+def report(title):
+    """Make an empty report, to which text, graphs, tables and analyses can be added."""
+    return Report(title)
 
 
 def run(script, tables=None, write=_builtins.print):

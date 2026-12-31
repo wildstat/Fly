@@ -6,7 +6,7 @@ You can work in a window, in a terminal, with scripts, or from other software. A
 the same kind of data table, so anything you can do in one you can do in the others.
 
 It has the data table (opening and saving data, editing it, formulas, choosing and excluding rows, summaries, and
-reshaping and joining tables), GraphIt, for making graphs, and an LLM panel, for saying in plain words what you want done. One variable and two variable analysis come next.
+reshaping and joining tables), GraphIt, for making graphs, one variable and two variable analysis, with reports that can be saved, and an LLM panel, for saying in plain words what you want done.
 
 ## Install
 
@@ -36,6 +36,8 @@ talk to an LLM and keep its key safe, are installed with it.
 
 - [Data tables](docs/data-tables.md): the ideas, and how to work with them in the window
 - [Graphs](docs/graphs.md): making graphs in GraphIt and in scripts
+- [Analysis](docs/analysis.md): one variable and two variable analysis, and how the results are worked out
+- [Reports](docs/reports.md): saving results as Markdown or a web page, and making the same report again and again
 - [The Fly language](docs/language.md): scripts and formulas
 - [Using an LLM](docs/llm.md): telling Claude what to do, and what it can see
 - [Terminal and batch](docs/terminal-and-batch.md)

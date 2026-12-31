@@ -20,6 +20,13 @@ Seeing results:
   Use the graph command save to keep it in a file. Don't use the graph command show.
 - A path can start with ~/ for the person's home folder. Don't guess where a file is. Ask, or look with list_files.
 
+- To analyze data, use one_variable_analysis for columns on their own and two_variable_analysis for how one depends on another.
+  Make one the last line of the script and the window opens it. Its output is a report, with the tests and 95% intervals that suit
+  the columns. What a column is treated as (continuous, ordinal or nominal) decides which, so check that first. To fit and rank distributions, set distributions: "all" or a list of them. For two continuous columns, set
+  fits: {"line", "quadratic", "spline", "bivariate_normal", "kernel_density"} to choose the curves and contours.
+- To write up several results, make a report, add to it, and save it as .md or .html:
+  r = report("Penguins"), then r.add("Text"), r.add(penguins.two_variable_analysis("body_mass_g", x: "species")), then r.save(...).
+
 # The Fly language
 
 A script has one step on each line. This opens a file, leaves out some rows and makes a summary:

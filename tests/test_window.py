@@ -73,7 +73,8 @@ def logged(page, line):
 
 
 def test_every_command_can_be_reached():
-    source = open(os.path.join(os.path.dirname(fly.__file__), "gui", "app.js")).read()
+    gui = os.path.join(os.path.dirname(fly.__file__), "gui")
+    source = "".join(open(os.path.join(gui, name), encoding="utf-8").read() for name in ("app.js", "analysis.js"))
     # The table itself shows column_values, and the panel shows column_settings.
     missing = [c for c in COMMANDS if not re.search(rf'["\']{c}["\']', source)]
     assert missing == ["column_values", "column_settings"]
@@ -920,3 +921,164 @@ def test_the_window_waits_for_all_of_its_parts(browser, server):
     expect(page.locator("#toolbar button").first).to_be_visible()
     expect(page.locator("#message")).to_be_hidden()
     context.close()
+
+
+# ---------------------------------------------------------------- one and two variable analysis
+
+def use(page, place, name):
+    page.locator("#analysis-columns").get_by_role("button", name=f"{place}: {name}", exact=True).click()
+
+
+def analysis_code(page, text):
+    expect(page.locator("#analysis-code")).to_have_value(text)
+
+
+def test_one_variable(page, penguins):
+    press(page, "One variable", "#toolbar")
+    expect(page.locator("#report")).to_contain_text("Press Analyze beside a column")
+    use(page, "Analyze", "body_mass_g")
+    analysis_code(page, 'penguins.one_variable_analysis("body_mass_g")')
+    expect(page.locator("#report svg")).to_have_count(2)
+    page.fill("#test-mean", "4000")
+    page.keyboard.press("Enter")
+    analysis_code(page, 'penguins.one_variable_analysis("body_mass_g", test_mean: 4000)')
+    expect(page.locator("#report")).to_contain_text("Test of the mean")
+    use(page, "Analyze", "species")
+    expect(page.locator("#report h2")).to_have_text(["body_mass_g", "species"])
+    use(page, "Analyze", "body_mass_g")
+    expect(page.locator("#report")).to_contain_text("Only a continuous column of numbers has a mean to test")
+    press(page, "No test")
+    analysis_code(page, 'penguins.one_variable_analysis("species")')
+    page.fill("#test-mean", "abc")
+    page.keyboard.press("Enter")
+    expect(page.locator("#message")).to_contain_text('"abc" is not a number')
+
+
+def test_two_variables(page, penguins, tmp_path):
+    press(page, "Two variables", "#toolbar")
+    use(page, "Y", "body_mass_g")
+    expect(page.locator("#report")).to_contain_text("Press Y beside")
+    use(page, "X", "species")
+    analysis_code(page, 'penguins.two_variable_analysis("body_mass_g", x: "species")')
+    expect(page.locator("#report")).to_contain_text("Games-Howell")
+    press(page, "Are equal")
+    expect(page.locator("#report")).to_contain_text("Tukey-Kramer")
+    page.fill("#condition", 'species = "Gentoo"')
+    page.keyboard.press("Enter")
+    press(page, "Exclude", "#toolbar")
+    expect(page.locator("#report")).to_contain_text("The t test takes the groups to have equal variances")
+    page.fill("#report-path", str(tmp_path / "mass.html"))
+    press(page, "Save Markdown")
+    expect(page.locator("#message")).to_contain_text("Saved as")
+    assert (tmp_path / "mass.md").read_text(encoding="utf-8").startswith("# Two variable analysis of penguins")
+    logged(page, 'penguins.two_variable_analysis("body_mass_g", x: "species", equal_variances: true).save(')
+    press(page, "Save Markdown")
+    expect(page.locator("#message")).to_contain_text("already a file")
+    press(page, "Save web page")
+    expect(page.locator("#message")).to_contain_text("mass.html")
+    use(page, "X", "body_mass_g")  # a column can't be both
+    expect(page.locator("#analysis-columns").get_by_role("button", name="Y: body_mass_g", exact=True)).to_have_attribute("aria-pressed", "false")
+
+
+def test_fits_in_analyses(page, penguins):
+    from fly import analysis, fitting
+    choices = page.evaluate("[DISTRIBUTIONS, FITS]")
+    assert choices == [[*([d.name, d.heading] for d in fitting.DISTRIBUTIONS.values()), ["smooth", analysis.SMOOTH]], [list(x) for x in analysis.FITS.items()]]
+    press(page, "One variable", "#toolbar")
+    use(page, "Analyze", "body_mass_g")
+    press(page, "Gamma", "#analysis-settings")
+    analysis_code(page, 'penguins.one_variable_analysis("body_mass_g", distributions: "gamma")')
+    press(page, "Normal", "#analysis-settings")
+    analysis_code(page, 'penguins.one_variable_analysis("body_mass_g", distributions: {"normal", "gamma"})')
+    press(page, "All", "#analysis-settings")
+    analysis_code(page, 'penguins.one_variable_analysis("body_mass_g", distributions: "all")')
+    expect(page.locator("#report")).to_contain_text("Fitted distributions")
+    press(page, "None", "#analysis-settings")
+    analysis_code(page, 'penguins.one_variable_analysis("body_mass_g")')
+    press(page, "Two variables", "#toolbar")
+    use(page, "Y", "body_mass_g")
+    use(page, "X", "bill_length_mm")
+    press(page, "Cubic", "#analysis-settings")
+    analysis_code(page, 'penguins.two_variable_analysis("body_mass_g", x: "bill_length_mm", fits: {"line", "cubic"})')
+    press(page, "Line", "#analysis-settings")
+    analysis_code(page, 'penguins.two_variable_analysis("body_mass_g", x: "bill_length_mm", fits: "cubic")')
+    press(page, "Cubic", "#analysis-settings")
+    analysis_code(page, 'penguins.two_variable_analysis("body_mass_g", x: "bill_length_mm", fits: {})')
+
+
+def test_overlay_in_analyses(page, penguins):
+    press(page, "Two variables", "#toolbar")
+    use(page, "Y", "body_mass_g")
+    use(page, "X", "bill_length_mm")
+    use(page, "Overlay", "species")
+    analysis_code(page, 'penguins.two_variable_analysis("body_mass_g", x: "bill_length_mm", overlay: "species")')
+    expect(page.locator("#report")).to_contain_text("Gentoo: body_mass_g =")
+    use(page, "Overlay", "sex")  # takes the place of species
+    analysis_code(page, 'penguins.two_variable_analysis("body_mass_g", x: "bill_length_mm", overlay: "sex")')
+    use(page, "X", "sex")  # a column has one place at a time
+    analysis_code(page, 'penguins.two_variable_analysis("body_mass_g", x: {"bill_length_mm", "sex"})')
+    press(page, "One variable", "#toolbar")
+    use(page, "Overlay", "sex")
+    expect(page.locator("#report")).to_contain_text("Press Analyze beside")
+    use(page, "Analyze", "year")
+    analysis_code(page, 'penguins.one_variable_analysis("year", overlay: "sex")')
+    use(page, "Overlay", "sex")
+    analysis_code(page, 'penguins.one_variable_analysis("year")')
+
+
+def test_a_graph_in_a_report_opens_in_graphit(page, penguins):
+    press(page, "Two variables", "#toolbar")
+    use(page, "Y", "body_mass_g")
+    use(page, "X", "bill_length_mm")
+    expect(page.locator("#report svg")).to_have_count(1)
+    expect(page.get_by_role("button", name="Open in GraphIt")).to_have_count(1)
+    press(page, "Open in GraphIt")
+    code(page, 'penguins.graph("bill_length_mm", y: "body_mass_g", graph_type: "line_of_fit")')
+
+
+def test_an_analysis_from_a_command_opens(page, penguins):
+    page.fill("#commands", 'penguins.two_variable_analysis("species", x: {"sex", "island"})')
+    press(page, "Run")
+    analysis_code(page, 'penguins.two_variable_analysis("species", x: {"sex", "island"})')
+    expect(page.locator("#output")).to_contain_text("Tests of independence")
+
+
+def test_the_controls_of_analyses_never_change(page, penguins):
+    controls = CONTROLS.replace("graph-", "analysis-")
+    for view, places in (("One variable", ["Analyze", "Overlay"]), ("Two variables", ["Y", "X", "Overlay"])):
+        press(page, view, "#toolbar")
+        before = page.evaluate(controls)
+        assert len(before) > 25 and all(b.endswith("false,true") for b in before)
+        for name in ("body_mass_g", "species", "nothing", "sex", "year"):
+            for place in places:
+                use(page, place, name)
+                until(page, "(reportKey || reportWrong) && !busy")
+                assert page.evaluate(controls) == before
+        report, asked = page.locator("#report").inner_html(), []
+        page.on("request", lambda r, asked=asked: asked.append(r.url) if "draw_report" in r.url else None)
+        for setting in page.locator("#analysis-settings button").all():
+            setting.click()
+            until(page, "(reportKey || reportWrong) && !busy")
+            assert page.evaluate(controls) == before
+        report = page.locator("#report").inner_html()
+        asked.clear()
+        for button in page.locator("#analysis-columns button, #analysis-settings button").all():
+            button.hover()
+            button.focus()
+        assert page.locator("#report").inner_html() == report and asked == []
+
+
+def test_reports_never_run_data_as_code(page, api):
+    api("tables", {"name": "t", "columns": {"<img src=x onerror=alert(1)>": ["<script>bad()</script>", "b"], "x": [1, 2]}})
+    page.reload()
+    press(page, "One variable", "#toolbar")
+    page.locator("#analysis-columns [data-use]").nth(2).click()
+    expect(page.locator("#report")).to_contain_text("<script>bad()</script>")
+    assert page.locator("#report img, #report script").count() == 0
+
+
+def test_llm_panel_opens_analyses(page, llm):
+    llm.answers = [['penguins.one_variable_analysis("sex")'], "Here it is."]
+    page.fill("#llm-request", "describe sex")
+    page.keyboard.press("Enter")
+    analysis_code(page, 'penguins.one_variable_analysis("sex")')

@@ -122,6 +122,21 @@ g.save("mass.svg")
 A graph has its own commands, `save` and `show`. It follows its table: if the data change, so does the next picture.
 [Graphs](graphs.md) explains the settings.
 
+## Analyses and reports
+
+`one_variable_analysis` and `two_variable_analysis` give a report. `report("Title")` makes an empty one to put things in:
+
+```fly
+penguins = open("penguins.csv")
+r = report("Penguins")
+r.add("Three species were measured.")
+r.add(penguins.two_variable_analysis("body_mass_g", x: "species"))
+r.save("penguins.md")
+```
+
+A report has its own commands: `add`, `output_table`, `markdown`, `save` and `show`. It keeps what it held when it was made.
+[Analysis](analysis.md) and [Reports](reports.md) explain them.
+
 ## Choosing rows
 
 Every command that needs rows takes them in the same ways:

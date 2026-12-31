@@ -829,6 +829,49 @@ class Table:
             "statistic": statistic, "stacked": stacked, "bin_width": bin_width, "title": title, "x_title": x_title, "y_title": y_title,
             "width": _whole(width, "The width", *SIZES), "height": _whole(height, "The height", *SIZES)})
 
+    # ------------------------------------------------------------ analyses
+
+    @command("Analyses", kind="query")
+    def one_variable_analysis(self, columns, overlay=None, test_mean=None, distributions=None):
+        """Describe one column at a time, with graphs, statistics and 95% intervals.
+
+        What is done depends on what a column is treated as. A continuous column gets a histogram, a box plot, statistics
+        and quantiles. An ordinal or nominal column gets bars, counts and percents. The result is a report.
+
+        columns: The column, or a list of columns. Each is analyzed on its own.
+        overlay: A column of groups. Each group is described on its own, and they share the graphs and tables.
+        test_mean: A number to compare the mean of each continuous column with, by a t test. Left out, there is no test.
+        distributions: Distributions to fit to each continuous column: "all", or a list of these: "normal", "students_t",
+            "logistic", "smallest_extreme_value", "largest_extreme_value", "exponential", "gamma", "lognormal", "weibull",
+            "beta" and "smooth", a kernel density. All but "smooth" are tested and ranked by how well they fit.
+        """
+        from .analysis import one_variable
+        return one_variable(self, _names(columns), overlay, test_mean, distributions)
+
+    @command("Analyses", kind="query")
+    def two_variable_analysis(self, y, x, overlay=None, equal_variances=False, distributions=None, fits="line"):
+        """Describe how one column depends on another, with a graph, tests and 95% intervals.
+
+        What is done depends on what the columns are treated as:
+        continuous y and continuous x: a line of fit;
+        continuous y and groups x: a comparison of the means of the groups;
+        groups y and groups x: counts, percents and a test of independence;
+        two groups y and continuous x: logistic regression.
+        The result is a report.
+
+        y: The column to explain, or a list of columns.
+        x: The column that may explain it, or a list of columns. Every y is analyzed with every x.
+        overlay: A column of groups. The analysis is done for each group on its own, and they share the graphs and tables.
+        equal_variances: Whether groups are taken to vary equally around their means. If not, Welch's tests are used.
+        distributions: When comparing means, distributions to fit to each group, which a panel beside the graph shows. Written
+            as for one_variable_analysis. The panel shows the one that fits a group best, and "smooth" as well if it is chosen.
+        fits: What to fit when x and y are both continuous. One of these or a list: "line", "quadratic", "cubic", "quartic",
+            "quintic", "spline" (a smoothing spline), "bivariate_normal" and "kernel_density". The last two draw contours that
+            hold 50, 75, 90 and 95 percent of the rows.
+        """
+        from .analysis import two_variables
+        return two_variables(self, _names(y, "y"), _names(x, "x"), overlay, bool(equal_variances), distributions, fits)
+
     # ------------------------------------------------------------ new tables
 
     def _parts(self, columns, rows):

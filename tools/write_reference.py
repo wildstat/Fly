@@ -9,6 +9,7 @@ from fly import formula as fx
 from fly import language, stats
 from fly.commands import COMMANDS
 from fly.graph import GRAPH_COMMANDS, GRAPH_TYPES
+from fly.report import REPORT_COMMANDS
 
 TARGET = Path(__file__).parent.parent / "docs" / "reference.md"
 
@@ -38,6 +39,9 @@ def reference():
     for name, c in GRAPH_COMMANDS.items():
         out += entry(name, c, "graph.")
     out += ["## Types of graph", "", "| Name | Shows |", "| --- | --- |", *[f"| `{k}` | {d} |" for k, d in GRAPH_TYPES.items()], ""]
+    out += ["## Commands for a report", "", "A report is what `report(...)` and the analyses give.", ""]
+    for name, c in REPORT_COMMANDS.items():
+        out += entry(name, c, "report.")
     out += ["## Facts about a table", "", "These are written without brackets, such as `penguins.row_count`.", "",
             *[f"- `{f}`" for f in language.FACTS], "", "## Functions for scripts", "",
             "### print", "", "`print(value, value, ...)`", "", "Show values on one line.", ""]

@@ -22,6 +22,7 @@ from .errors import StatError, choose, suggest
 from .formula import FUNCTIONS
 from .graph import GRAPH_COMMANDS, GRAPH_TYPES, Graph
 from .llm_providers import PROVIDERS, Result, Turn
+from .report import REPORT_COMMANDS, Report
 from .settings import read_settings, write_setting
 from .stats import STATISTICS
 from .table import Table
@@ -50,6 +51,10 @@ def instructions(share):
     for name in COMMANDS:
         out += [help_for(name), ""]
     out += ["# Commands for a graph", ""] + [f"graph.{n}: {c.summary}" for n, c in GRAPH_COMMANDS.items()]
+    out += ["", "# Commands for a report", ""]
+    for name in REPORT_COMMANDS:
+        out += [f"report.{name}: {REPORT_COMMANDS[name].summary}",
+                *[f"  {p['name']}: {p['description']}" for p in REPORT_COMMANDS[name].parameters]]
     out += ["", "# Types of graph", ""] + [f"{n}: {d}" for n, d in GRAPH_TYPES.items()]
     out += ["", "# Statistics for summarize", ""] + [f"{n}: {d}" for n, (d, _) in STATISTICS.items()]
     out += ["", "# Functions for scripts", ""]
@@ -145,6 +150,11 @@ def shorten(text):
 
 def graph_for_window(graph):
     return {"table": graph.table.variable, "settings": {k: x for k, x in graph.settings.items() if x is not None}}
+
+
+def analysis_for_window(report):
+    name, settings = report.analysis
+    return {"table": report.table.variable, "analysis": name, "settings": settings}
 
 
 class Conversation:
@@ -433,7 +443,7 @@ class Conversation:
         if call.tool != TOOL["name"] or not isinstance(script, str) or not script.strip():
             return f"The only tool is {TOOL['name']}, and it needs a script.", True
         step = {"kind": "step", "number": len(self.events), "purpose": purpose if isinstance(purpose, str) else "",
-                "script": script.strip("\n"), "output": "", "error": None, "graph": None, "new_tables": [],
+                "script": script.strip("\n"), "output": "", "error": None, "graph": None, "analysis": None, "new_tables": [],
                 "state": "running", "reasons": []}
         self.events.append(step)
         try:
@@ -478,7 +488,9 @@ class Conversation:
 
         def value(x):
             if isinstance(x, Graph):
-                step["graph"] = graph_for_window(x)
+                step["graph"], step["analysis"] = graph_for_window(x), None
+            if isinstance(x, Report) and x.analysis:
+                step["graph"], step["analysis"] = None, analysis_for_window(x)
             if not (isinstance(x, Table) and x.workspace):  # the window shows open tables already
                 shown.append(language.show(x))
                 if echo:

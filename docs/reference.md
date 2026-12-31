@@ -279,6 +279,40 @@ Give the graph a name to use it, such as g = t.graph("height"). Then g.save("hei
 | `width` (optional) | The width of the picture, from 200 to 4000. |
 | `height` (optional) | The height of the picture, from 200 to 4000. |
 
+## Analyses
+
+### one_variable_analysis
+
+`table.one_variable_analysis(columns, overlay: missing, test_mean: missing, distributions: missing)`
+
+Describe one column at a time, with graphs, statistics and 95% intervals.
+
+What is done depends on what a column is treated as. A continuous column gets a histogram, a box plot, statistics and quantiles. An ordinal or nominal column gets bars, counts and percents. The result is a report.
+
+| Setting | Meaning |
+| --- | --- |
+| `columns` | The column, or a list of columns. Each is analyzed on its own. |
+| `overlay` (optional) | A column of groups. Each group is described on its own, and they share the graphs and tables. |
+| `test_mean` (optional) | A number to compare the mean of each continuous column with, by a t test. Left out, there is no test. |
+| `distributions` (optional) | Distributions to fit to each continuous column: "all", or a list of these: "normal", "students_t", "logistic", "smallest_extreme_value", "largest_extreme_value", "exponential", "gamma", "lognormal", "weibull", "beta" and "smooth", a kernel density. All but "smooth" are tested and ranked by how well they fit. |
+
+### two_variable_analysis
+
+`table.two_variable_analysis(y, x, overlay: missing, equal_variances: false, distributions: missing, fits: "line")`
+
+Describe how one column depends on another, with a graph, tests and 95% intervals.
+
+What is done depends on what the columns are treated as: continuous y and continuous x: a line of fit; continuous y and groups x: a comparison of the means of the groups; groups y and groups x: counts, percents and a test of independence; two groups y and continuous x: logistic regression. The result is a report.
+
+| Setting | Meaning |
+| --- | --- |
+| `y` | The column to explain, or a list of columns. |
+| `x` | The column that may explain it, or a list of columns. Every y is analyzed with every x. |
+| `overlay` (optional) | A column of groups. The analysis is done for each group on its own, and they share the graphs and tables. |
+| `equal_variances` (optional) | Whether groups are taken to vary equally around their means. If not, Welch's tests are used. |
+| `distributions` (optional) | When comparing means, distributions to fit to each group, which a panel beside the graph shows. Written as for one_variable_analysis. The panel shows the one that fits a group best, and "smooth" as well if it is chosen. |
+| `fits` (optional) | What to fit when x and y are both continuous. One of these or a list: "line", "quadratic", "cubic", "quartic", "quintic", "spline" (a smoothing spline), "bivariate_normal" and "kernel_density". The last two draw contours that hold 50, 75, 90 and 95 percent of the rows. |
+
 ## New tables
 
 ### subset
@@ -441,6 +475,54 @@ Show the graph in your web browser.
 | `box_plot` | The median, the quartiles, and lines to the last values within 1.5 box lengths |
 | `heatmap` | Darker colors where more rows share the same x and y |
 
+## Commands for a report
+
+A report is what `report(...)` and the analyses give.
+
+### add
+
+`report.add(item)`
+
+Put something at the end of the report.
+
+| Setting | Meaning |
+| --- | --- |
+| `item` | Text, which can use Markdown, or a graph, a table, or another report such as an analysis. |
+
+### output_table
+
+`report.output_table(title)`
+
+One of the report's tables of results as a data table, with exact values, for further work.
+
+If several parts of the report have a table with this title, their rows are put together. The column called section says which part each row came from.
+
+| Setting | Meaning |
+| --- | --- |
+| `title` | The title of the table, such as "Estimates". |
+
+### markdown
+
+`report.markdown()`
+
+The report as Markdown text. Graphs are named but not included; save keeps them as pictures.
+
+### save
+
+`report.save(path)`
+
+Save the report, replacing any file already there.
+
+| Setting | Meaning |
+| --- | --- |
+| `path` | Where to save. The name must end in .md for Markdown, with the graphs as pictures in a folder beside it, or in .html for a web page with everything in one file. |
+
+### show
+
+`report.show()`
+
+Show the report in your web browser.
+
 ## Facts about a table
 
 These are written without brackets, such as `penguins.row_count`.
@@ -489,6 +571,18 @@ Make a new table.
 `list_tables()`
 
 A list of the open tables.
+
+### report
+
+`report(title)`
+
+Make an empty report, to which text, graphs, tables and analyses can be added.
+
+Give it a name, such as r = report("Penguins"). Then r.add(...) adds to it, and r.save("penguins.md") saves it.
+
+| Setting | Meaning |
+| --- | --- |
+| `title` | The title of the report. |
 
 ### formula
 

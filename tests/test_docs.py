@@ -8,6 +8,7 @@ import pytest
 import fly
 from fly import language
 from fly.commands import COMMANDS
+from fly.report import REPORT_COMMANDS
 
 ROOT = Path(__file__).parent.parent
 PAGES = [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]
@@ -36,7 +37,7 @@ def test_reference_is_up_to_date():
 
 
 def test_everything_has_a_description():
-    for c in [*COMMANDS.values(), *(c for _, c in language.BUILTINS.values())]:
+    for c in [*COMMANDS.values(), *(c for _, c in language.BUILTINS.values()), *REPORT_COMMANDS.values()]:
         assert c.summary, c.name
         for p in c.parameters:
             assert p["description"], f"{c.name}: {p['name']}"
