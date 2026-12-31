@@ -30,3 +30,14 @@ jobs:
       - run: python -m playwright install chromium
       - run: python -m ruff check .
       - run: python -m pytest -q
+      # Install from a .zip like the one on the release page, and open Fly's files from there.
+      - shell: bash
+        run: |
+          git archive --format=zip --prefix=Fly-test/ -o "$RUNNER_TEMP/Fly-test.zip" HEAD
+          cd "$RUNNER_TEMP"
+          python -m venv fly-environment
+          if [ -d fly-environment/Scripts ]; then bin=fly-environment/Scripts; else bin=fly-environment/bin; fi
+          "$bin/python" -m pip install Fly-test.zip
+          echo 'print(open(arguments[1]).row_count)' > count.fly
+          "$bin/fly" run count.fly "$("$bin/python" -c 'import fly; print(fly.sample())')"
+          "$bin/python" -c 'import fly, pathlib; assert (pathlib.Path(fly.__file__).parent / "gui" / "index.html").exists()'

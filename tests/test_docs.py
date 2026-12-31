@@ -61,4 +61,4 @@ def test_license_goes_with_the_install():
 
 def test_install_steps_name_this_version():
     page = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert set(re.findall(r"fly_stats-(.+?)-py3-none-any\.whl", page)) == {fly.__version__}
+    assert set(re.findall(r"Fly-(\d[\d.]*\d)", page)) == {fly.__version__}
