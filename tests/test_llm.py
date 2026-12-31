@@ -499,3 +499,136 @@ def test_claude_cannot_be_reached(run, anthropic, monkeypatch):
 def test_turns_become_messages():
     assert llm_providers.Claude.message(Turn("tools", results=(Result("a", "no", True),))) == {
         "role": "user", "content": [{"type": "tool_result", "tool_use_id": "a", "content": "no", "is_error": True}]}
+
+
+# ---------------------------------------------------------------- ChatGPT and Grok, with a stand-in for their servers
+
+class Responses(BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.server.requests.append((dict(self.headers), json.loads(self.rfile.read(int(self.headers["Content-Length"]))), self.path))
+        status, answer = self.server.answers.pop(0)
+        if status == 200:
+            kind = "text/event-stream"
+            data = "".join(f"event: {e['type']}\ndata: {json.dumps({**e, 'sequence_number': i})}\n\n" for i, e in enumerate(answer)).encode()
+        else:
+            data, kind = json.dumps(answer).encode(), "application/json"
+        self.send_response(status)
+        for k, x in (("Content-Type", kind), ("Content-Length", str(len(data))), ("x-should-retry", "false")):
+            self.send_header(k, x)
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def response(*output, status="completed", **more):
+    whole = {"id": "r", "object": "response", "created_at": 1, "model": "m", "output": list(output), "status": status, "error": None,
+             "incomplete_details": None, "instructions": None, "metadata": {}, "parallel_tool_calls": True, "tool_choice": "auto", "tools": [], **more}
+    return 200, [{"type": "response.created", "response": {**whole, "status": "in_progress", "output": []}}, {"type": f"response.{status}", "response": whole}]
+
+
+def says(text, kind="output_text"):
+    part = {"type": kind, "text": text, "annotations": []} if kind == "output_text" else {"type": kind, "refusal": text}
+    return {"type": "message", "id": "m1", "role": "assistant", "status": "completed", "phase": "final_answer", "content": [part]}
+
+
+def calls(script, arguments=None):
+    return {"type": "function_call", "id": "f1", "call_id": "c1", "name": "run_fly_script", "status": "completed",
+            "arguments": arguments or json.dumps({"purpose": "Count", "script": script})}
+
+
+@pytest.fixture(params=["chatgpt", "grok"])
+def other(request, monkeypatch, password_store, run):
+    """ChatGPT or Grok, chosen and with a key."""
+    s = HTTPServer(("127.0.0.1", 0), Responses)
+    s.requests, s.answers = [], []
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    address = f"http://127.0.0.1:{s.server_address[1]}/v1"
+    s.provider = llm_providers.PROVIDERS[request.param]
+    s.move = lambda to: monkeypatch.setenv("OPENAI_BASE_URL", to) if request.param == "chatgpt" else monkeypatch.setattr(s.provider, "address", to)
+    s.move(address)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setenv(s.provider.key_variable, "test-key")
+    run.llm.set(provider=request.param)
+    yield s
+    s.shutdown()
+    s.server_close()
+
+
+def test_chatgpt_and_grok(run, other):
+    thought = {"type": "reasoning", "id": "t1", "summary": [], "encrypted_content": "abc"}
+    call = calls("print(penguins.row_count)")
+    other.answers = [response(thought, call), response(says("There are 344.")), response(says("Yes."))]
+    run.llm.set(share="results")
+    assert ask(run, "how many?") == "There are 344." and ask(run, "sure?") == "Yes."
+    (headers, first, path), (_, second, _), (_, third, _) = other.requests
+    assert path == "/v1/responses" and "Bearer test-key" in headers.values()
+    assert first["model"] == other.provider.models[0].name and first["stream"] and first["tools"][0]["name"] == "run_fly_script"
+    assert first["store"] is False and first["include"] == ["reasoning.encrypted_content"]
+    assert first["input"] == [{"role": "user", "content": first["input"][0]["content"]}] and "how many?" in first["input"][0]["content"]
+    assert second["instructions"] == first["instructions"] and second["tools"] == first["tools"]
+    assert second["input"][:3] == [*first["input"], thought, call]  # the LLM's own turn is given back unchanged
+    assert second["input"][3]["call_id"] == "c1" and "344" in second["input"][3]["output"]
+    assert third["input"][:5] == [*second["input"], says("There are 344.")]
+
+
+@pytest.mark.parametrize("answer, message", [
+    ((401, {"error": {"message": "bad test-key"}}), "did not accept the key"),
+    ((400, {"code": "invalid-argument", "error": "Incorrect API key provided."}), "did not accept the key"),
+    ((403, {"code": "x", "error": "The team is blocked"}), "not allowed to do that.*The team is blocked"),
+    ((404, {"error": {"message": "no"}}), "has no model called"),
+    ((429, {"error": {"message": "No credit is left", "code": "credit_balance_exhausted"}}), "reached its limit: No credit is left"),
+    ((400, {"error": {"message": "x", "code": "context_length_exceeded"}}), "too long for the model"),
+    ((400, {"error": {"message": "Bad setting"}}), "It says: Bad setting"), ((422, "odd"), "It says: odd"), ((400, {}), "It says: error 400"),
+    ((503, {"error": {"message": "busy"}}), "having a problem"),
+    ((200, [{"type": "error", "error": {"message": "It broke"}}]), "could not finish.*It broke"), ((200, []), "stopped before it had finished"),
+    (response(status="failed", error={"code": "server_error", "message": "It fell over"}), "It fell over"),
+    (response(status="incomplete", incomplete_details={"reason": "content_filter"}), "declined"),
+    (response(status="incomplete", incomplete_details={"reason": "tired"}), "stopped early .tired"),
+    (response(says("I can't", "refusal")), "declined"), (response(calls("", "{half")), "could not be read"),
+])
+def test_chatgpt_and_grok_problems(run, other, answer, message):
+    other.answers = [answer]
+    with pytest.raises(StatError, match=message) as e:
+        ask(run)
+    assert "test-key" not in str(e.value) and run.llm.turns == []
+
+
+def test_chatgpt_and_grok_never_run_half_a_script(run, other):
+    other.answers = [response(calls("penguins.delete_rows(1)"), status="incomplete", incomplete_details={"reason": "max_output_tokens"})]
+    with pytest.raises(StatError, match="too long to finish"):
+        ask(run)
+    assert steps(run) == [] and run.workspace.tables[0].row_count == 344
+
+
+def test_chatgpt_and_grok_cannot_be_reached(run, other):
+    other.move("http://127.0.0.1:1/v1")
+    with pytest.raises(StatError, match=f"Can't reach {other.provider.company}"):
+        ask(run)
+
+
+def test_what_is_meant_for_openai_is_not_sent_to_grok(run, other, monkeypatch):
+    for name, value in (("OPENAI_ORG_ID", "our-group"), ("OPENAI_PROJECT_ID", "our-project"), ("OPENAI_CUSTOM_HEADERS", "X-Pass: our-pass"),
+                        ("OPENAI_ADMIN_KEY", "our-admin")):
+        monkeypatch.setenv(name, value)
+    other.answers = [response(says("Hello."))]
+    ask(run)
+    if other.provider.name == "grok":
+        assert "our-" not in str(other.requests[0][0])
+
+
+def test_each_provider_has_its_own_key(run, password_store):
+    providers = [llm_providers.PROVIDERS[n] for n in ("claude", "chatgpt", "grok")]
+    for p in providers:
+        run.llm.save_key(p, f"{p.name}-key")
+    assert [llm_keys.find_key(p)[0] for p in providers] == ["claude-key", "chatgpt-key", "grok-key"]
+    llm_keys.remove_key(providers[1])
+    assert [llm_keys.find_key(p)[0] for p in providers] == ["claude-key", None, "grok-key"]
+
+
+def test_a_new_key_starts_a_new_conversation(run, fake_llm):
+    run.llm.set(provider="fake")
+    fake_llm.answers = ["Hello."]
+    ask(run)
+    run.llm.save_key(llm_providers.PROVIDERS["grok"], "abc")
+    assert run.llm.turns
+    run.llm.save_key(fake_llm, "abc")
+    assert not run.llm.turns and not run.llm.events

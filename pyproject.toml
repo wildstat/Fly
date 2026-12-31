@@ -11,7 +11,7 @@ requires-python = ">=3.10"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Sam Gardner" }]
-dependencies = ["numpy>=1.26", "anthropic>=2.25,<3", "keyring>=25"]
+dependencies = ["numpy>=1.26", "anthropic>=2.25,<3", "openai>=3.77,<4", "keyring>=25"]
 
 [project.optional-dependencies]
 test = ["pytest", "playwright", "ruff"]

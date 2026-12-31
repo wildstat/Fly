@@ -157,7 +157,7 @@ class Session:
             case ["key"]:
                 provider, key = only("provider", "key")
                 provider = provider_called(provider)
-                llm_keys.save_key(provider, key) if key else llm_keys.remove_key(provider)
+                self.llm.save_key(provider, key) if key else llm_keys.remove_key(provider)
             case ["ask"]:
                 self.llm.start(*only("request"))
             case ["answer"]:

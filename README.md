@@ -148,7 +148,7 @@ Fly needs Python 3.10 or later; the first steps check for it. Installing needs t
 - [Analysis](docs/analysis.md): one variable and two variable analysis, and how the results are worked out
 - [Reports](docs/reports.md): saving results as Markdown or a web page, and making the same report again and again
 - [The Fly language](docs/language.md): scripts and formulas
-- [Using an LLM](docs/llm.md): telling Claude what to do, and what it can see
+- [Using an LLM](docs/llm.md): telling Claude, ChatGPT or Grok what to do, and what it can see
 - [Terminal and batch](docs/terminal-and-batch.md)
 - [Using Fly from other software](docs/api.md): the web API and Python
 - [Reference](docs/reference.md): every command and function

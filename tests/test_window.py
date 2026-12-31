@@ -877,6 +877,18 @@ def test_llm_text_is_never_read_as_a_page(page, llm):
     assert page.locator("#llm-log img, #llm-log b, #llm-log i").count() == 0
 
 
+def test_llm_panel_has_chatgpt_and_grok(page, llm, password_store):
+    for title, company, model in (("ChatGPT", "OpenAI", "GPT-6.2 Sol"), ("Grok", "SpaceXSI", "Grok 4.7")):
+        press(page, f"{title} ({company})", "#llm")
+        expect(page.locator("#llm").get_by_role("button", name=model, exact=True)).to_have_attribute("aria-pressed", "true")
+        expect(page.locator("#llm-key-state")).to_contain_text(f"{title} needs a key, and {company} charges")
+        page.fill("#llm-key", f"{title}-key")
+        press(page, "Save key", "#llm")
+        expect(page.locator("#llm-key-state")).to_contain_text("password store")
+        expect(page.locator("#llm-share")).to_contain_text(f"Sent to {company}")
+    assert sorted(password_store.kept.values()) == ["ChatGPT-key", "Grok-key"]
+
+
 def test_llm_panel_stop(page, llm):
     llm.answers = [["while true\nend"], "On we go."]
     request(page, "loop")

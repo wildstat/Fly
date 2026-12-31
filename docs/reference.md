@@ -671,7 +671,7 @@ Save the script that repeats everything done to the open tables so far.
 
 `ask_llm(request, without_asking: false)`
 
-Tell an LLM, such as Claude, what to do. Gives back its answer as text.
+Tell an LLM, such as Claude, ChatGPT or Grok, what to do. Gives back its answer as text.
 
 The LLM works by running steps in the Fly language on the open tables. It remembers what was said earlier in the conversation. Steps that save a file, run a script file, or close or replace a table need your agreement. The window and the terminal ask for it. In a script that nobody is watching they are refused, unless without_asking is true.
 
@@ -690,7 +690,7 @@ Changing the provider, the model or what is shared starts a new conversation.
 
 | Setting | Meaning |
 | --- | --- |
-| `provider` (optional) | The company's LLM to use. For now this is "claude". |
+| `provider` (optional) | The company's LLM to use. This is "claude", "chatgpt" or "grok". |
 | `model` (optional) | The model, such as "claude-opus-5-6". Left out, a new provider's usual one. |
 | `share` (optional) | "names" sends the names and settings of tables and columns, and numbers of rows. "results" also sends everything that the LLM's steps show, which can include your data. |
 | `ask_first` (optional) | "saving" asks before a step that saves a file, runs a script file, or closes or replaces a table. "every_step" asks before every step. |

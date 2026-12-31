@@ -94,13 +94,14 @@ button is pressed or a setting is written.
 | The LLM has one tool, which runs a Fly script | It can do whatever Fly can, a new command needs no extra work, and what it did can be read and repeated |
 | A step is read before it runs, to see if it needs agreement | The language can't make up a command's name as it runs, so reading finds every one. `reasons_to_ask` does this. A new command that writes a file or loses work must be added there |
 | Only names are shared until the person says otherwise | Data often belong to other people. Once sent they can't be taken back |
-| The conversation is only ever added to | Newer Claude models refuse a conversation in which something earlier was changed |
-| A provider's own software is used to talk to it | It handles retries and changes to the service |
+| The conversation is only ever added to | Newer Claude models refuse a conversation in which something earlier was changed. ChatGPT and Grok work less well without all of it |
+| A provider's own software is used to talk to it | It handles retries and changes to the service. Grok's company tells people to use OpenAI's, as its service answers the same way |
+| A new key starts a new conversation | What an LLM thought is sent back to it in a form that only the same account can use |
 
 The LLM's limits must not depend on its good behaviour. While one of its steps runs, `ask_llm`, `set_llm` and
 `set_llm_key` refuse to work.
 
-No test talks to a real LLM. The tests use a made-up provider, and a stand-in for Anthropic's server.
+No test talks to a real LLM. The tests use a made-up provider, and stand-ins for each company's server.
 
 ## Limits
 

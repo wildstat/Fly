@@ -1,25 +1,34 @@
 # Using an LLM
 
-An LLM, such as Claude, can work in Fly for you. You write what you want in plain words, such as "leave out penguins with
-no sex recorded, then compare body mass between the species". The LLM does it by running steps in the
+An LLM, such as Claude, ChatGPT or Grok, can work in Fly for you. You write what you want in plain words, such as "leave
+out penguins with no sex recorded, then compare body mass between the species". The LLM does it by running steps in the
 [Fly language](language.md), so it can do what a script can do and nothing else. You see every step, and each one is in
 the script that Fly keeps, so the work can be repeated without the LLM.
 
-Claude, from Anthropic, is the only provider so far. Others can be [added](#adding-a-provider).
+You choose the provider and the model. Others can be [added](#adding-a-provider).
 
 ## Before the first time
 
-An LLM runs on its company's computers, so it needs the internet and a key, and the company charges for its use. A Claude
-subscription (Free, Pro, Max or Ultra) can't be used, because Anthropic does not let other companies' programs use one. To
-get a key for Claude:
+An LLM runs on its company's computers, so it needs the internet and a key, and the company charges for its use. Each
+provider has a key of its own:
 
-1. Make a key at [platform.claude.com](https://platform.claude.com/settings/keys).
-2. Press **LLM** at the top of the window, paste the key, and press **Save key**.
+| Provider | Company | Get a key at | Variable for batch mode |
+| --- | --- | --- | --- |
+| Claude | Anthropic | [platform.claude.com](https://platform.claude.com/settings/keys) | `ANTHROPIC_API_KEY` |
+| ChatGPT | OpenAI | [platform.openai.com](https://platform.openai.com/settings/organization/api-keys) | `OPENAI_API_KEY` |
+| Grok | SpaceXSI, called xAI until 2026 | [console.x.ai](https://console.x.ai/team/default/api-keys) | `XAI_API_KEY` |
+
+A subscription to the company's own app, such as Claude Pro or ChatGPT Plus, does not work here. Keys are paid for separately.
+
+1. Make a key at the company's page above.
+2. Press **LLM** at the top of the window, press the provider, paste the key, and press **Save key**.
+
+You can save a key for each provider, and change between them.
 
 The key is kept in your computer's password store: Keychain on a Mac, Credential Manager on Windows, Secret Service on
 Linux. Fly never writes it in a file, a script or a message. If there is no password store, Fly forgets the key when it
-quits. In the terminal, `set_llm_key("claude")` asks for the key without showing it. A key in the environment variable
-`ANTHROPIC_API_KEY` works too, and suits batch mode.
+quits. In the terminal, `set_llm_key("claude")` asks for the key without showing it. A key in the environment
+variable above works too, and suits batch mode.
 
 ## In the window
 
@@ -28,7 +37,7 @@ Press **LLM**. The panel stays beside the data table and GraphIt. Write what you
 | Control | Does |
 | --- | --- |
 | Provider, Model | Choose the LLM. A model without a button can be written by name |
-| Claude sees | What is sent, explained below |
+| Claude sees, ChatGPT sees or Grok sees | What is sent, explained below |
 | Ask me | When Fly waits for your agreement, explained below |
 | Conversation, Everything sent | Show what was said and done, or the exact text that left your computer |
 | Stop | Stops at once, whether the LLM is thinking or a step is running |
@@ -50,9 +59,10 @@ values into names: after `split`, the new columns are named after values, and th
 
 With **Names and results**, the LLM can also open any data file that you can open, and see what is in it.
 
-Changing the provider, the model or this choice starts a new conversation. What was sent earlier can't be taken back.
+Changing the provider, the model, the key or this choice starts a new conversation. What was sent earlier can't be taken back.
 Providers keep what they receive for a time that they decide. Anthropic keeps requests to Opus 5.6 and Fable 5.2 for 30
-days. If one of its newer models declines a request, Anthropic may pass it to another Claude model.
+days. OpenAI and SpaceXSI usually keep requests for up to 30 days too, to look for misuse. Fly asks them not to store the
+conversation for any other use. If one of the newer Claude models declines a request, Anthropic may pass it to another Claude model.
 
 ## When it asks first
 

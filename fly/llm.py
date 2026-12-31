@@ -219,6 +219,14 @@ class Conversation:
             if self.remember if remember is None else remember:
                 write_setting("llm", self.settings)
 
+    def save_key(self, provider, key):
+        """Keep a key and use it. Returns where it is kept."""
+        with self._alone():
+            where = llm_keys.save_key(provider, key)
+            if provider is self.provider:  # what one account's LLM thought can't be sent to another
+                self._clear()
+            return where
+
     def start_again(self):
         with self._alone():
             self._clear()

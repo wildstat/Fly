@@ -4,6 +4,7 @@ To add one, write a subclass of Provider and put it in PROVIDERS. Nothing else
 in Fly needs to change: the window, the language and the web API all read this list.
 """
 
+import json
 from dataclasses import dataclass, field
 
 from .errors import StatError
@@ -145,4 +146,137 @@ class Claude(Provider):
         return str(inner.get("message") if isinstance(inner, dict) else "") or f"error {error.status_code}"
 
 
-PROVIDERS = {p.name: p for p in (Claude(),)}
+class ResponsesProvider(Provider):
+    """A company whose LLMs answer through the Responses API, which OpenAI made and others offer too."""
+
+    address = None  # where the company answers, if it is not OpenAI
+    MOST_WORDS = 32_000  # the most tokens in one reply
+
+    def reply(self, key, model, instructions, tools, turns, stopped):
+        import openai
+        answer = None
+        try:
+            with self.client(key) as client, client.responses.create(
+                    model=model, max_output_tokens=self.MOST_WORDS, instructions=instructions, stream=True,
+                    # The company is told not to keep the conversation, so all of it is sent each time, with what the LLM thought
+                    store=False, include=["reasoning.encrypted_content"],
+                    tools=[{"type": "function", "name": t["name"], "description": t["description"], "parameters": t["settings"]}
+                           for t in tools],
+                    input=[item for t in turns for item in self.items(t)]) as stream:
+                for event in stream:
+                    if stopped():
+                        raise StatError("Stopped.")
+                    if event.type in ("response.completed", "response.incomplete", "response.failed"):
+                        answer = event.response
+        except openai.AuthenticationError:
+            raise StatError(self.bad_key) from None
+        except openai.PermissionDeniedError as e:
+            raise StatError(f"This key is not allowed to do that. {self.company} says: {self.reason(e)}") from None
+        except openai.NotFoundError:
+            raise StatError(f'{self.company} has no model called "{model}" that this key can use.') from None
+        except openai.RateLimitError as e:  # also when there is no credit left, which waiting does not help
+            raise StatError(f"{self.company} says this key has reached its limit: {self.reason(e)}") from None
+        except openai.APIStatusError as e:
+            if e.status_code >= 500:
+                raise StatError(f"{self.company} is having a problem. Try again in a few minutes.") from None
+            if "incorrect api key" in self.reason(e).lower():  # Grok's service sends this as an ordinary problem
+                raise StatError(self.bad_key) from None
+            if e.code == "context_length_exceeded":
+                raise StatError("This conversation is too long for the model. Start a new conversation.") from None
+            raise StatError(f"{self.company} could not use the request. It says: {self.reason(e)}") from None
+        except openai.APIConnectionError:
+            raise StatError(f"Can't reach {self.company}. Check the internet connection.") from None
+        except openai.APIError as e:  # a problem that came up during the answer
+            raise StatError(f"{self.title} could not finish. {self.company} says: {self.reason(e)}") from None
+        except openai.OpenAIError as e:
+            raise StatError(f"The conversation with {self.company} failed ({type(e).__name__}). Try again.") from None
+        except ValueError as e:
+            if isinstance(e, StatError):
+                raise
+            raise StatError(f"{self.title}'s answer could not be read. Try again.") from None
+        return self.turn(answer)
+
+    @property
+    def bad_key(self):
+        return f"{self.company} did not accept the key. Check it, or make a new one."
+
+    def client(self, key):
+        import openai
+        if not self.address:
+            return openai.OpenAI(api_key=key)
+        client = openai.OpenAI(api_key=key, base_url=self.address)
+        # OpenAI's package adds these from the computer's environment. They are for OpenAI, and may be secret.
+        client.organization = client.project = None
+        client._custom_headers = {}
+        return client
+
+    @staticmethod
+    def items(turn):
+        """A turn, as the items that the company takes. The LLM's own are given back just as they came."""
+        if turn.who == "llm":
+            return turn.raw
+        if turn.who == "tools":
+            return [{"type": "function_call_output", "call_id": r.id, "output": f"This failed. {r.text}" if r.failed else r.text}
+                    for r in turn.results]
+        return [{"role": "user", "content": turn.text}]
+
+    def turn(self, answer):
+        """Only a finished answer is used. Any other may hold half a script."""
+        if answer is None:
+            raise StatError(f"{self.title} stopped before it had finished. Try again.")
+        if answer.status == "failed":
+            raise StatError(f"{self.title} could not finish. {self.company} says: {answer.error.message if answer.error else 'nothing'}")
+        if answer.status != "completed":
+            why = answer.incomplete_details.reason if answer.incomplete_details else answer.status
+            if why == "max_output_tokens":
+                raise StatError(f"{self.title}'s answer was too long to finish. Ask for less at a time.")
+            if why == "content_filter":
+                raise StatError(self.declined)
+            raise StatError(f"{self.title} stopped early ({why}). Try again.")
+        said = [part for item in answer.output if item.type == "message" for part in item.content]
+        if any(part.type == "refusal" for part in said):
+            raise StatError(self.declined)
+        text = "\n".join(part.text for part in said if part.type == "output_text" and part.text.strip())
+        try:
+            calls = tuple(Call(item.call_id, item.name, json.loads(item.arguments))
+                          for item in answer.output if item.type == "function_call")
+        except ValueError:
+            raise StatError(f"{self.title}'s answer could not be read. Try again.") from None
+        return Turn("llm", text, calls=calls, raw=[item.to_dict() for item in answer.output])
+
+    @property
+    def declined(self):
+        return f"{self.title} declined this request. Try asking in another way, or start a new conversation."
+
+    @staticmethod
+    def reason(error):
+        """What the company says is wrong: some send {"error": {"message": ...}}, and some {"error": ...}."""
+        body = error.body
+        said = body.get("message") or body.get("error") if isinstance(body, dict) else body
+        return str(said or f"error {getattr(error, 'status_code', '')}".strip())
+
+
+class ChatGPT(ResponsesProvider):
+    name = "chatgpt"
+    title = "ChatGPT"
+    company = "OpenAI"
+    key_variable = "OPENAI_API_KEY"
+    key_page = "https://platform.openai.com/settings/organization/api-keys"
+    models = (Model("gpt-6.2-sol", "GPT-6.2 Sol", "Best for most work"),
+              Model("gpt-6.1-terra", "GPT-6.1 Terra", "Costs less"),
+              Model("gpt-6-luna", "GPT-6 Luna", "Costs least, for simple requests"),
+              Model("gpt-6.3-astra", "GPT-6.3 Astra", "Most capable, and costs most"))
+
+
+class Grok(ResponsesProvider):
+    name = "grok"
+    title = "Grok"
+    company = "SpaceXSI"  # called xAI until 2026
+    key_variable = "XAI_API_KEY"
+    key_page = "https://console.x.ai/team/default/api-keys"
+    address = "https://api.grok.com/v1"
+    models = (Model("grok-4.7", "Grok 4.7", "Best for most work"),
+              Model("grok-4.3", "Grok 4.3", "Costs less"))
+
+
+PROVIDERS = {p.name: p for p in (Claude(), ChatGPT(), Grok())}

@@ -718,7 +718,7 @@ def _save_script(run, path):
 
 @_builtin("LLM")
 def _ask_llm(run, request, without_asking=False):
-    """Tell an LLM, such as Claude, what to do. Gives back its answer as text.
+    """Tell an LLM, such as Claude, ChatGPT or Grok, what to do. Gives back its answer as text.
 
     The LLM works by running steps in the Fly language on the open tables. It remembers what was said earlier in the
     conversation. Steps that save a file, run a script file, or close or replace a table need your agreement. The window and
@@ -739,7 +739,7 @@ def _set_llm(run, provider=None, model=None, share=None, ask_first=None, remembe
 
     Changing the provider, the model or what is shared starts a new conversation.
 
-    provider: The company's LLM to use. For now this is "claude".
+    provider: The company's LLM to use. This is "claude", "chatgpt" or "grok".
     model: The model, such as "claude-opus-5-6". Left out, a new provider's usual one.
     share: "names" sends the names and settings of tables and columns, and numbers of rows. "results" also sends everything
         that the LLM's steps show, which can include your data.
@@ -770,7 +770,7 @@ def _set_llm_key(run, provider="claude"):
         llm_keys.remove_key(chosen)
         run.write("There is no saved key now.")
         return
-    where = llm_keys.save_key(chosen, key)
+    where = run.llm.save_key(chosen, key)
     run.write("Saved in this computer's password store." if where == "password store" else
               "This computer has no password store that Fly can use, so the key will be forgotten when Fly quits.")
 
