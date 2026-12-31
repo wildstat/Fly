@@ -16,7 +16,7 @@ jobs:
     env:
       PYTHONUTF8: "1"
     steps:
-      # This repository uses SHA-256 object names, which actions/checkout@v4 can't fetch. A plain clone can.
+      # A plain clone, with nothing from another project to keep up to date.
       - shell: bash
         env:
           TOKEN: ${{ github.token }}
