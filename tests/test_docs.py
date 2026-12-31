@@ -56,3 +56,8 @@ def test_license_goes_with_the_install():
     for name in ["LICENSE", "NOTICE"]:
         installed = importlib.metadata.distribution("fly-stats").read_text(f"licenses/{name}")
         assert installed == (ROOT / name).read_text(encoding="utf-8")
+
+
+def test_install_steps_name_this_version():
+    page = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert set(re.findall(r"fly_stats-(.+?)-py3-none-any\.whl", page)) == {fly.__version__}
