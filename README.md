@@ -47,3 +47,10 @@ talk to an LLM and keep its key safe, are installed with it.
 
 The sample data are measurements of 344 penguins from the
 [palmerpenguins](https://github.com/allisonhorst/palmerpenguins) package, which are in the public domain (CC0).
+
+## License
+
+Copyright 2026 Sam Gardner.
+
+Fly is licensed under the [Apache License 2.0](LICENSE). You can use, change and share it, including in commercial
+products, if you keep the license and copyright notices. It comes with no warranty.

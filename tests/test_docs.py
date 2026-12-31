@@ -1,3 +1,4 @@
+import importlib.metadata
 import re
 import runpy
 import shutil
@@ -47,3 +48,11 @@ def test_links_work():
     for page in PAGES:
         for link in re.findall(r"\]\((?!http)([^)#]+)", page.read_text(encoding="utf-8")):
             assert (page.parent / link).exists(), f"{page.name}: {link}"
+
+
+def test_license_goes_with_the_install():
+    about = importlib.metadata.metadata("fly-stats")
+    assert about["License-Expression"] == "Apache-2.0"
+    for name in ["LICENSE", "NOTICE"]:
+        installed = importlib.metadata.distribution("fly-stats").read_text(f"licenses/{name}")
+        assert installed == (ROOT / name).read_text(encoding="utf-8")
