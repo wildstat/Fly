@@ -58,7 +58,7 @@ print(r)''')
     text = path.read_text(encoding="utf-8")
     assert text.startswith("# Penguins\n\nSome **words**.\n\n## Two variable analysis of penguins\n\n### body_mass_g by flipper_length_mm\n")
     pictures = re.findall(r"!\[.*?\]\(<(.*?)>\)", text)
-    assert pictures == [f"my report_pictures/graph_{i}.svg" for i in (1, 2, 3)]
+    assert pictures == [f"my report_pictures/graph_{i}.svg" for i in (1, 2)]
     for p in pictures:
         ET.parse(tmp_path / p)
     assert "| Gentoo | 124 | 123 |" in text

@@ -12,14 +12,13 @@ MOST_KNOTS = 150  # of a smoothing spline. With this many different values of x 
 
 
 class Curve:
-    """A fitted curve: where it was fitted, its value at any x, and what is left over."""
+    """A fitted curve: where it was fitted, its value at any x, and how well it fits."""
 
     def __init__(self, x, y, value, parameters, estimates=None, errors=None, center=0.0, band=None):
         self.value, self.parameters, self.center, self.band = value, parameters, center, band
         self.estimates, self.errors = estimates, errors
         self.count, self.low, self.high = len(x), float(x.min()), float(x.max())
-        self.residuals = y - value(x)
-        total, left = float(((y - y.mean()) ** 2).sum()), float(self.residuals @ self.residuals)
+        total, left = float(((y - y.mean()) ** 2).sum()), float(((y - value(x)) ** 2).sum())
         self.exact = left <= 1e-22 * total or not total  # what is left is only rounding
         df = self.count - parameters
         self.r_squared = 1 - left / total if total else None

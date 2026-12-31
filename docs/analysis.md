@@ -86,7 +86,7 @@ analyzed with every X.
 
 | Y | X | Report |
 | --- | --- | --- |
-| Continuous | Continuous | Line of fit, with a graph of the residuals, the correlation, R², and a test and interval for each estimate |
+| Continuous | Continuous | Line of fit, with the correlation, R², and a test and interval for each estimate |
 | Continuous | Groups | Box plots, the mean of each group, a test that all the means are equal, and the difference between every pair of means |
 | Groups | Groups | Stacked bars, counts, percents of each row, and tests that the columns are independent |
 | Two groups | Continuous | Logistic regression: how the chance of the second group depends on X, with the odds ratio |
@@ -169,7 +169,7 @@ print(fit.column_values("fit"), round(fit.column_values("adjusted_r_squared"), 3
   parameters.
 - The powers of a polynomial are taken of the distance from the mean of X, which the equation shows, so the intercept is the height
   of the curve there. The test of the highest power says whether the curve is better than one with a power less.
-- Each curve has a graph of its residuals. When a single polynomial is chosen, the graph shows its 95% confidence band.
+- When a single polynomial is chosen, the graph shows its 95% confidence band.
 - **Rows inside the contours** compares the percent of the rows inside each ellipse with what it should be. If they are far apart,
   the bivariate normal distribution doesn't suit the data.
 

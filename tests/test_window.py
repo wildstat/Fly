@@ -1030,8 +1030,8 @@ def test_a_graph_in_a_report_opens_in_graphit(page, penguins):
     press(page, "Two variables", "#toolbar")
     use(page, "Y", "body_mass_g")
     use(page, "X", "bill_length_mm")
-    expect(page.locator("#report svg")).to_have_count(2)
-    expect(page.get_by_role("button", name="Open in GraphIt")).to_have_count(1)  # the residuals are not columns of the table
+    expect(page.locator("#report svg")).to_have_count(1)
+    expect(page.get_by_role("button", name="Open in GraphIt")).to_have_count(1)
     press(page, "Open in GraphIt")
     code(page, 'penguins.graph("bill_length_mm", y: "body_mass_g", graph_type: "line_of_fit")')
 

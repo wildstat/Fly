@@ -167,7 +167,7 @@ def test_every_y_with_every_x(penguins):
     made = penguins.two_variable_analysis(["body_mass_g", "sex"], ["species", "bill_length_mm"])
     assert [p.text for p in made.parts if isinstance(p, analysis.Heading)] == [
         "body_mass_g by species", "body_mass_g by bill_length_mm", "sex by species", "sex by bill_length_mm"]
-    assert len(made.pictures) == 5  # the line of fit also has a graph of residuals
+    assert len(made.pictures) == 4  # one for each pair
 
 
 def test_excluded_and_missing_rows_are_left_out(penguins):
@@ -219,7 +219,7 @@ def test_distributions_beside_the_groups(penguins):
 
 
 def test_quadratic_fit():
-    parts, lines, left = analysis.fit_curves(np.array(SPEED, float), np.array(DIST, float), ["quadratic"])
+    parts, lines = analysis.fit_curves(np.array(SPEED, float), np.array(DIST, float), ["quadratic"])
     intercept, slope, square = rows(parts, "Estimates")
     # summary(lm(dist ~ speed + I(speed^2), cars)), with powers of speed - 15.4
     near([square["estimate"], square["standard_error"], square["t"], square["p_value"]], [.09996, .06597, 1.515, .1364], 1e-3)
@@ -227,7 +227,7 @@ def test_quadratic_fit():
     near(intercept["estimate"], 2.47014 + .91329 * 15.4 + .09996 * 15.4 ** 2, 1e-3)
     fit = rows(parts, "Fit")[0]
     near([fit["r_squared"], fit["adjusted_r_squared"], fit["residual_sd"]], [.6673, .6532, 15.18], 1e-3)
-    assert "× (x - 15.4)²" in words(parts) and len(lines) == 3 and len(left["quadratic"]) == 50  # the curve and its band
+    assert "× (x - 15.4)²" in words(parts) and len(lines) == 3  # the curve and its band
 
 
 def test_every_fit_together(penguins):
@@ -237,7 +237,7 @@ def test_every_fit_together(penguins):
     assert [r["fit"] for r in fits] == [analysis.FITS[f] for f in every[:6]]
     assert all(a["r_squared"] < b["r_squared"] for a, b in zip(fits, fits[1:5])) and [r["parameters"] for r in fits[:5]] == [2, 3, 4, 5, 6]
     assert [r["contour"] for r in rows(found, "Rows inside the contours")] == [50, 75, 90, 95] and rows(found, "Kernel density")
-    assert len(found.pictures) == 7 and found.pictures[0].svg().count(">95%<") == 2
+    assert len(found.pictures) == 1 and found.pictures[0].svg().count(">95%<") == 2
     grouped = penguins.two_variable_analysis("bill_depth_mm", "bill_length_mm", overlay="species", fits=every)
     assert len(rows(grouped, "Fit")) == 18 and len(rows(grouped, "Bivariate normal")) == 3
     grouped.html()
@@ -246,10 +246,10 @@ def test_every_fit_together(penguins):
 
 def test_fits_without_an_answer():
     x = np.arange(3.0)
-    parts, lines, left = analysis.fit_curves(x, x, ["quadratic", "cubic", "spline", "bivariate_normal", "kernel_density"])
+    parts, _ = analysis.fit_curves(x, x, ["quadratic", "cubic", "spline", "bivariate_normal", "kernel_density"])
     said = words(parts)
     assert "Quadratic: There are only as many rows as parameters" in said and "Cubic: No curve can be fitted, because that needs 4 rows" in said
-    assert "Smoothing spline: No curve" in said and "not on a line" in said and "needs five rows" in said and not left
+    assert "Smoothing spline: No curve" in said and "not on a line" in said and "needs five rows" in said
     parts, _ = analysis.fit_distributions(np.ones(9), ["normal", "smooth"])
     assert "not all the same" in words(parts)
     parts, _ = analysis.fit_distributions(np.arange(9.0), ["gamma", "weibull"])

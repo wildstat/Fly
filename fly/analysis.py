@@ -23,7 +23,6 @@ import numpy as np
 from . import curves, fitting, stats
 from . import distributions as d
 from . import values as v
-from .column import Column
 from .errors import StatError, choose
 from .graph import Added
 from .report import Heading, OutputColumn, OutputTable, Picture, Report, Words
@@ -271,25 +270,12 @@ def _picture(table, x, **settings):
     return Picture(table.graph(x, **{**SIZE, **settings}), title)
 
 
-def _residuals(residuals, x, over, fit):
-    """How far each point is from its curve, which should show no pattern. Rows without a residual are missing."""
-    from .table import Table
-    columns = [x.change(formula=None)] + ([over.column.change(formula=None)] if over.column else [])
-    title = Table._clear("residual", [c.name for c in columns])
-    made = Table("residuals", [*columns, Column(title, "number", residuals)])
-    said = title if fit == "line" else f"{title} from {FITS[fit].lower()}"
-    graph = made.graph(x.name, y=title, overlay=over.name, graph_type="points", y_title=said, **SIZE)
-    return Picture(graph, f"Residuals by {x.name}", in_window=False)
-
-
 def _curves(table, y, x, keep, over, fits):
-    """The parts of the report for two continuous columns: a graph with what is fitted, the residuals, and the results."""
-    lines, residuals = [], {f: np.full(len(keep), np.nan) for f in fits if f in POLYNOMIALS or f == "spline"}
+    """The parts of the report for two continuous columns: a graph with what is fitted, and the results."""
+    lines = []
 
     def one(hit, _):
-        parts, made, left = fit_curves(x.data[hit], y.data[hit], fits, x.name, y.name)
-        for fit, values in left.items():
-            residuals[fit][hit] = values
+        parts, made = fit_curves(x.data[hit], y.data[hit], fits, x.name, y.name)
         lines.append(made)
         return parts
     found = over.each(keep, one)
@@ -304,7 +290,6 @@ def _curves(table, y, x, keep, over, fits):
             pictures[0].graph.added = Added("Fits", [FITS[f] for f in shown], lambda _: [
                 {"panel": 0, "group": g if grouped else None, "kind": shown.index(kind), "x": a, "y": b, "text": "" if grouped else text}
                 for g, made in enumerate(lines) for kind, a, b, text in made])
-    pictures += [_residuals(values, x, over, fit) for fit, values in residuals.items() if not np.isnan(values).all()]
     return pictures + found
 
 
@@ -503,10 +488,10 @@ def line_of_fit(x, y, x_name="x", y_name="y"):
 def fit_curves(x, y, fits, x_name="x", y_name="y"):
     """Fit curves and contours to some points.
 
-    Returns the parts of the report, the lines to draw as (fit, x, y, text), and what is left over from each curve.
+    Returns the parts of the report, and the lines to draw as (fit, x, y, text).
     """
     from .draw import show_number
-    n, words, summary, estimates, more, lines, left = len(x), [], [], [], [], [], {}
+    n, words, summary, estimates, more, lines = len(x), [], [], [], [], []
     places, level = len(np.unique(x)), stats.line_of_fit(x, y)
     r2 = level and level["r_squared"]
     r = None if r2 is None else math.copysign(math.sqrt(max(r2, 0)), level["slope"])
@@ -529,8 +514,6 @@ def fit_curves(x, y, fits, x_name="x", y_name="y"):
         if only and degree and curve.band and fits != ["line"]:
             half = d.t_quantile(0.975, n - degree - 1) * curve.band(at)
             lines += [(fit, at, curve.value(at) + side * half, "") for side in (-1, 1)]
-        if curve.residual_sd is not None:
-            left[fit] = curve.residuals
         if degree:
             words.append(Words(lead + equation(y_name, *curve.estimates, x=x_name, center=center)))
         else:
@@ -592,7 +575,7 @@ def fit_curves(x, y, fits, x_name="x", y_name="y"):
     if estimates:
         out.append(OutputTable("Estimates", (kind, OutputColumn("term", "text"), OutputColumn("estimate"), STANDARD_ERROR, T, P_VALUE,
                                              LOWER, UPPER), tuple(estimates)))
-    return [*words, *out, *more], lines, left
+    return [*words, *out, *more], lines
 
 
 def equation(y, *estimates, x, center=0.0):
