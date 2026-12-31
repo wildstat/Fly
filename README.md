@@ -122,6 +122,8 @@ Fly needs Python 3.10 or later; the first steps check for it. Installing needs t
 
 ### If something goes wrong
 
+- **You got a `.zip` file:** that is "Source code (zip)", which GitHub adds to every release. It is not the file to
+  install. Download the file that ends in `.whl` from the same list.
 - **"Invalid wheel filename" or "not a supported wheel":** the file's name was changed. Browsers add something like ` (1)` when you download a file
   twice. Delete both copies and download it again.
 - **The file is not found:** check that it is in your Downloads folder, and that the name in step 5 matches it.

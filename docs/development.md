@@ -137,5 +137,6 @@ the examples in these documents. GitHub runs them all on macOS, Windows and Linu
 1. Raise `__version__` in `fly/__init__.py`, and the version in the file names in the README's install steps. A test
    checks that they match.
 2. Run `python -m build --wheel` (from the `build` package). The wheel goes in `dist`, with `LICENSE` and `NOTICE` inside.
-3. On GitHub, make a release named after the version, such as `v0.9.2`, and attach the wheel without renaming it. Copy the
+3. On GitHub, make a release named after the version, such as `v0.9.2`, and attach the wheel without renaming it. Wait for the upload to finish
+   before publishing, then check that the `.whl` is listed under Assets. Copy the
    README's install steps into its description.
