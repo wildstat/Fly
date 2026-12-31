@@ -85,6 +85,7 @@ def password_store(monkeypatch, tmp_path_factory):
     folder = tmp_path_factory.mktemp("settings")
     monkeypatch.setattr(settings, "settings_file", lambda: folder / "settings.json")
     monkeypatch.setattr(llm_keys, "_found", {})
+    monkeypatch.delenv("COMPANY_LLM_TOKEN", raising=False)
     for p in llm_providers.PROVIDERS.values():
         monkeypatch.delenv(p.key_variable, raising=False)
     monkeypatch.setattr(llm_providers.Claude, "sign_in", signing := ClaudeSignIn())

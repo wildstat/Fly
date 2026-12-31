@@ -870,6 +870,24 @@ def test_llm_panel_choices(page, llm, server, password_store):
     assert page.locator("select, menu, details, [role=menu], [aria-haspopup]").count() == 0
 
 
+def test_llm_panel_company_service(page, llm, server):
+    expect(page.locator("#llm-service")).to_have_count(0)
+    press(page, "Claude (your company's service)", "#llm")
+    page.fill("#llm-service-address", "example.com")
+    press(page, "Save service", "#llm")
+    expect(page.locator("#message")).to_contain_text("must start with https://")
+    expect(page.locator("#llm-service-address")).to_have_value("example.com")  # to be put right, not typed again
+    page.fill("#llm-service-address", "https://example.com/llm")
+    page.fill("#llm-service-models", "big-1, small-1")
+    press(page, "Save service", "#llm")
+    expect(page.locator("#llm").get_by_role("button", name="big-1", exact=True)).to_have_attribute("aria-pressed", "true")
+    press(page, "small-1", "#llm")
+    page.reload()
+    press(page, "LLM", "#toolbar")
+    expect(page.locator("#llm-service-address")).to_have_value("https://example.com/llm")
+    expect(page.locator("#llm").get_by_role("button", name="small-1", exact=True)).to_have_attribute("aria-pressed", "true")
+
+
 def test_llm_panel_sign_in(page, llm, ant):
     panel, state = page.locator("#llm"), page.locator("#llm-sign-in")
     expect(state).to_have_count(0)  # this provider has only keys

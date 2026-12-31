@@ -23,6 +23,7 @@ from .commands import COMMANDS, bind
 from .errors import StatError, suggest
 from .graph import GRAPH_COMMANDS, GRAPH_TYPES, STATISTICS, Drawing, Graph
 from .llm import ASK_FIRST, CONNECT_WITH, SHARE, Conversation, analysis_for_window, graph_for_window, provider_called
+from .llm_service import SERVICE_SETTINGS
 from .report import REPORT_COMMANDS, Report
 from .settings import read_settings, write_setting
 from .table import Table
@@ -89,6 +90,7 @@ def catalogue():
                                    "description": f.description} for f in fx.FUNCTIONS.values()],
             "statistics": [{"name": k, "description": d} for k, (d, _) in stats.STATISTICS.items()],
             "llm_connect_with": [{"name": k, "description": d} for k, d in CONNECT_WITH.items()],
+            "llm_service": [{"name": k, "description": d} for k, d in SERVICE_SETTINGS.items()],
             "llm_share": [{"name": k, "description": d} for k, d in SHARE.items()],
             "llm_ask_first": [{"name": k, "description": d} for k, d in ASK_FIRST.items()]}
 
@@ -159,6 +161,8 @@ class Session:
                 provider, key = only("provider", "key")
                 provider = provider_called(provider)
                 self.llm.save_key(provider, key) if key else llm_keys.remove_key(provider)
+            case ["service"]:
+                self.llm.set_service(provider_called(body.pop("provider", None)), **dict(zip(SERVICE_SETTINGS, only(*SERVICE_SETTINGS))))
             case ["sign_in"]:
                 self.llm.sign_in(provider_called(*only("provider")))
             case ["cancel_sign_in"]:
