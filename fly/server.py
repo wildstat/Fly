@@ -16,18 +16,20 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import numpy as np
 
-from . import __version__, language, stats
+from . import __version__, language, llm_keys, stats
 from . import formula as fx
 from . import values as v
 from .commands import COMMANDS, bind
 from .errors import StatError, suggest
 from .graph import GRAPH_COMMANDS, GRAPH_TYPES, STATISTICS, Drawing, Graph
+from .llm import ASK_FIRST, CONNECT_WITH, SHARE, Conversation, graph_for_window, provider_called
 from .settings import read_settings, write_setting
 from .table import Table
 
 GUI = Path(__file__).parent / "gui"
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/graph.js": ("graph.js", "text/javascript"),
+          "/llm.js": ("llm.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
 SAMPLE = str(Path(__file__).parent / "sample")
 MAX_ROWS = 10_000
@@ -80,7 +82,10 @@ def catalogue():
             "functions": [plain(c.describe()) for _, c in language.BUILTINS.values()],
             "formula_functions": [{"name": f.name, "signature": f.signature, "group": f.group,
                                    "description": f.description} for f in fx.FUNCTIONS.values()],
-            "statistics": [{"name": k, "description": d} for k, (d, _) in stats.STATISTICS.items()]}
+            "statistics": [{"name": k, "description": d} for k, (d, _) in stats.STATISTICS.items()],
+            "llm_connect_with": [{"name": k, "description": d} for k, d in CONNECT_WITH.items()],
+            "llm_share": [{"name": k, "description": d} for k, d in SHARE.items()],
+            "llm_ask_first": [{"name": k, "description": d} for k, d in ASK_FIRST.items()]}
 
 
 class Session:
@@ -93,6 +98,8 @@ class Session:
         self.interpreter = language.Interpreter(write=self.output.append)
         self.workspace = self.interpreter.workspace
         self.lock = threading.RLock()
+        self.llm = self.interpreter._llm = Conversation(self.interpreter, remember)
+        self.llm.lock, self.llm.after_step = self.lock, self.note_folder
 
     # ---- what each address does
 
@@ -123,6 +130,49 @@ class Session:
                         "selected": (np.flatnonzero(s.selected[start - 1:stop]) + start).tolist(),
                         "excluded": (np.flatnonzero(s.excluded[start - 1:stop]) + start).tolist()}
         raise Problem(404, "There is nothing at this address.")
+
+    def get_llm(self, parts):
+        """What the LLM is doing. This and the next are answered while a step is running, so that it can be watched and stopped."""
+        match parts:
+            case []:
+                return self.llm.describe()
+            case ["sent"]:
+                return {"text": self.llm.sent_text}
+        raise Problem(404, "There is nothing at this address.")
+
+    def post_llm(self, parts, body):
+        def only(*names):
+            for k in body:
+                if k not in names:
+                    raise Problem(400, f'There is no setting called "{k}" here.{suggest(k, names)}')
+            return [body.get(k) for k in names]
+        match parts:
+            case ["settings"]:
+                provider, model, connect_with, share, ask_first = only("provider", "model", "connect_with", "share", "ask_first")
+                self.llm.set(provider=provider, model=model, connect_with=connect_with, share=share, ask_first=ask_first)
+            case ["key"]:
+                provider, key = only("provider", "key")
+                provider = provider_called(provider)
+                self.llm.save_key(provider, key) if key else llm_keys.remove_key(provider)
+            case ["sign_in"]:
+                self.llm.sign_in(provider_called(*only("provider")))
+            case ["cancel_sign_in"]:
+                provider = provider_called(*only("provider"))
+                if provider.sign_in:
+                    provider.sign_in.cancel()
+            case ["sign_out"]:
+                self.llm.sign_out(provider_called(*only("provider")))
+            case ["ask"]:
+                self.llm.start(*only("request"))
+            case ["answer"]:
+                self.llm.answer(*only("step", "agree"))
+            case ["stop"]:
+                self.llm.stop()
+            case ["new"]:
+                self.llm.start_again()
+            case _:
+                raise Problem(404, "There is nothing at this address.")
+        return self.llm.describe()
 
     def post(self, parts, body):
         try:
@@ -216,7 +266,7 @@ class Session:
 
     def echo(self, value):
         if isinstance(value, Graph):
-            self.graph = {"table": value.table.variable, "settings": {k: x for k, x in value.settings.items() if x is not None}}
+            self.graph = graph_for_window(value)
         if not (isinstance(value, Table) and value.workspace):  # open tables can be looked at already
             self.output.append(language.show(value))
 
@@ -301,8 +351,11 @@ class Handler(BaseHTTPRequestHandler):
             session = self.server.session
             if method == "GET":
                 query = {k: x[-1] for k, x in parse_qs(url.query).items()}
-                with session.lock:
-                    result = session.get(parts[1:], query)
+                if parts[1:2] == ["llm"]:
+                    result = session.get_llm(parts[2:])
+                else:
+                    with session.lock:
+                        result = session.get(parts[1:], query)
             else:
                 body = self.body()
                 if parts[1:] == ["stop"]:  # answered while a script is still running
@@ -311,6 +364,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif parts[1:] == ["quit"]:
                     threading.Thread(target=self.server.shutdown, daemon=True).start()
                     result = {}
+                elif parts[1:2] == ["llm"]:
+                    result = session.post_llm(parts[2:], body)
                 else:
                     with session.lock:
                         result = session.post(parts[1:], body)

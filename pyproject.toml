@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "Simple, consistent statistical analysis, with a window, a terminal, scripts and an API"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.26"]
+dependencies = ["numpy>=1.26", "anthropic>=2.25,<3", "keyring>=25"]
 
 [project.optional-dependencies]
 test = ["pytest", "playwright", "ruff"]
@@ -24,7 +24,7 @@ include-package-data = false
 version = { attr = "fly.__version__" }
 
 [tool.setuptools.package-data]
-fly = ["gui/*", "sample/*"]
+fly = ["gui/*", "sample/*", "llm_instructions.md"]
 
 [tool.ruff]
 line-length = 140

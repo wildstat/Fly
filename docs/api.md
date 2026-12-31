@@ -36,6 +36,28 @@ variable.
 | `GET /api/commands` | Every command, setting and function, for programs that look them up |
 | `POST /api/quit` | Stop the server |
 
+### LLM
+
+These let a program [use an LLM](llm.md) as the window does. Each answers with everything about the conversation: the
+choices, `state` ("ready", "working" or "waiting"), where the `key` is kept but never the key itself, and `events`, which
+holds each request, step, reply and problem.
+
+| Request | Does |
+| --- | --- |
+| `GET /api/llm` | How the conversation is going. Ask again until `state` is "ready" |
+| `POST /api/llm/ask` | Send a request: `{"request": "..."}`. Answers at once, while the LLM works |
+| `POST /api/llm/answer` | Agree to a step that is waiting, or don't: `{"step": 2, "agree": true}`, with the `number` of the step |
+| `POST /api/llm/stop` | Stop |
+| `POST /api/llm/new` | Start a new conversation |
+| `POST /api/llm/settings` | Change `provider`, `model`, `connect_with`, `share` or `ask_first` |
+| `POST /api/llm/key` | Save a key: `{"provider": "claude", "key": "..."}`. An empty key removes it |
+| `POST /api/llm/sign_in` | Open the browser for signing in: `{"provider": "claude"}`. Answers at once. Look at `sign_in` in `GET /api/llm` until its `state` is "signed_in", or its `problem` says why not |
+| `POST /api/llm/cancel_sign_in` | Stop waiting for the person to sign in |
+| `POST /api/llm/sign_out` | End the sign-in |
+| `GET /api/llm/sent` | Everything sent to the provider, as `text` |
+
+### Answers
+
 In JSON, missing is `null` and a date is text such as `"2026-01-31"`. A condition is plain text: `{"rows": "age > 30"}`.
 To replace a missing value with `replace_values`, use the name `""`.
 

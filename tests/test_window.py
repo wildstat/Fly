@@ -788,3 +788,135 @@ def test_quit_says_so_when_the_browser_keeps_the_page(page, server):
     expect(page.locator("#toolbar")).to_be_hidden()
     page.keyboard.press(f"{COMMAND}+z")
     expect(page.locator("#message")).to_be_hidden()
+
+
+# ---------------------------------------------------------------- the LLM panel
+
+@pytest.fixture
+def llm(page, penguins, fake_llm, server):
+    server.session.llm.set(provider="fake", remember=False)
+    press(page, "LLM", "#toolbar")
+    expect(page.locator("#llm")).to_be_visible()
+    return fake_llm
+
+
+def request(page, text):
+    page.fill("#llm-request", text)
+    press(page, "Ask", "#llm")
+
+
+def test_llm_panel_does_what_is_asked(page, llm, server):
+    llm.answers = [["penguins.select_rows(body_mass_g > 6000)"], ['heavy = penguins.subset(name: "Heavy")\nprint("Biscoe")'], "Made a table of 2 penguins."]
+    request(page, "make a table of the heavy ones")
+    expect(page.locator("#llm-log .reply")).to_contain_text("Made a table of 2 penguins.")
+    expect(page.locator("#llm-log .step")).to_have_count(2)
+    expect(page.locator("#llm-log .shown")).to_have_text("Biscoe")
+    expect(page.locator("#counts")).to_contain_text("2 rows")  # the new table is on show
+    logged(page, "penguins.select_rows(body_mass_g > 6000)")
+    expect(page.locator("#llm-request")).to_have_value("")
+    press(page, "Everything sent", "#llm")
+    expect(page.locator("#llm-log")).to_contain_text("is not shared with you")
+    sent = page.locator("#llm-log").inner_text()
+    assert "make a table of the heavy ones" in sent and "Biscoe" not in sent
+    press(page, "New conversation", "#llm")
+    expect(page.locator("#llm-log")).to_contain_text("Nothing has been sent")
+
+
+def test_llm_panel_asks_before_saving(page, llm, tmp_path):
+    path = tmp_path / "x.csv"
+    script = f'penguins.save("{path.as_posix()}")'
+    llm.answers = [[script], "I did not save it.", [script], "Saved."]
+    request(page, "save it")
+    expect(page.locator("#llm-log .question")).to_contain_text("It saves a file.")
+    expect(page.locator("#llm-settings button").first).to_be_disabled()
+    press(page, "Don't run it", "#llm")
+    expect(page.locator("#llm-log")).to_contain_text("I did not save it.")
+    assert not path.exists()
+    request(page, "save it, really")
+    press(page, "Run this step", "#llm")
+    expect(page.locator("#llm-log")).to_contain_text("Saved.")
+    assert path.exists()
+
+
+def test_llm_panel_opens_graphs(page, llm):
+    llm.answers = [['penguins.graph("species", y: "body_mass_g")'], "Here it is."]
+    request(page, "graph mass by species")
+    expect(page.locator("#graph-code")).to_have_value(re.compile("body_mass_g"))
+    expect(page.locator("#graph-picture svg")).to_be_visible()
+    expect(page.locator("#llm")).to_be_visible()
+
+
+def test_llm_panel_choices(page, llm, server, password_store):
+    for label in ("Small", "Names and results", "Before every step"):
+        press(page, label, "#llm")
+        expect(page.locator("#llm").get_by_role("button", name=label, exact=True)).to_have_attribute("aria-pressed", "true")
+    assert server.session.llm.settings == {"provider": "fake", "model": "fake-small", "connect_with": "key", "share": "results", "ask_first": "every_step"}
+    page.fill("#llm-model", "fake-new")
+    press(page, "Use", "#llm")
+    expect(page.locator("#llm").get_by_role("button", name="fake-new")).to_be_visible()
+    press(page, "Claude (Anthropic)", "#llm")
+    expect(page.locator("#llm-key-state")).to_contain_text("No key is saved")
+    request(page, "hello")
+    expect(page.locator("#message")).to_contain_text("Claude needs a key from Anthropic")
+    assert page.locator("#llm-key").get_attribute("type") == "password"
+    page.fill("#llm-key", "secret-key")
+    press(page, "Save key", "#llm")
+    expect(page.locator("#llm-key-state")).to_contain_text("password store")
+    expect(page.locator("#llm-key")).to_have_value("")
+    assert list(password_store.kept.values()) == ["secret-key"] and "secret-key" not in page.content()
+    press(page, "Remove key", "#llm")
+    expect(page.locator("#llm-key-state")).to_contain_text("No key is saved")
+    assert page.locator("select, menu, details, [role=menu], [aria-haspopup]").count() == 0
+
+
+def test_llm_panel_sign_in(page, llm, ant):
+    panel, state = page.locator("#llm"), page.locator("#llm-sign-in")
+    expect(state).to_have_count(0)  # this provider has only keys
+    press(page, "Claude (Anthropic)", "#llm")
+    expect(state).to_contain_text("Not signed in")
+    ant("wait")
+    press(page, "Sign in", "#llm")
+    expect(state).to_contain_text("Finish signing in")
+    press(page, "Cancel", "#llm")
+    expect(state).to_contain_text("Not signed in")
+    ant("refuse")
+    press(page, "Sign in", "#llm")
+    expect(state).to_contain_text("access_denied")
+    ant("work")
+    press(page, "Sign in", "#llm")
+    expect(state).to_contain_text("Signed in to Example Lab as ana@example.com")
+    expect(panel.get_by_role("button", name="Sign-in", exact=True)).to_have_attribute("aria-pressed", "true")
+    press(page, "Sign out", "#llm")
+    expect(state).to_contain_text("Not signed in")
+    request(page, "hello")
+    expect(page.locator("#message")).to_contain_text("not signed in to Anthropic")
+
+
+def test_llm_text_is_never_read_as_a_page(page, llm):
+    llm.answers = [['print("<img src=x onerror=alert(1)>")'], "<b>bold</b>"]
+    request(page, "<i>hi</i>")
+    expect(page.locator("#llm-log .reply")).to_contain_text("<b>bold</b>")
+    assert page.locator("#llm-log img, #llm-log b, #llm-log i").count() == 0
+
+
+def test_llm_panel_stop(page, llm):
+    llm.answers = [["while true\nend"], "On we go."]
+    request(page, "loop")
+    expect(page.locator("#llm-log .running")).to_be_visible()
+    press(page, "Stop", "#llm")
+    expect(page.locator("#llm-log .problem")).to_contain_text("Stopped.")
+    expect(page.locator("#llm").get_by_role("button", name="Ask", exact=True)).to_be_enabled()
+
+
+def test_the_window_waits_for_all_of_its_parts(browser, server):
+    context = browser.new_context()
+    page = context.new_page()
+
+    def slowly(route):
+        page.wait_for_timeout(700)
+        route.continue_()
+    page.route("**/llm.js", slowly)
+    page.goto(f"http://127.0.0.1:{server.server_address[1]}/#test-token")
+    expect(page.locator("#toolbar button").first).to_be_visible()
+    expect(page.locator("#message")).to_be_hidden()
+    context.close()

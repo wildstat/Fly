@@ -17,7 +17,7 @@ window (fly/gui)  other programs     terminal  batch  Python
                     \                     /
                      commands (table.py, commands.py)
                                   |
-     graphs (graph.py, draw.py)
+     LLM (llm.py)  graphs (graph.py, draw.py)
      columns (column.py)  formulas (formula.py)  statistics (stats.py)  files (files.py)
 ```
 
@@ -56,6 +56,31 @@ Rules for GraphIt:
 - A graph has one type at a time. Separate graphs are independent: their axes are never linked.
 
 Ask the project owner before changing any of these, or before adding a charting library. `tests/test_window.py` checks them.
+
+## LLM
+
+`llm.py` holds the conversation, `llm_providers.py` talks to each company, `llm_keys.py` keeps the keys,
+`llm_sign_in.py` signs in without one, and
+`llm_instructions.md` is what the LLM is told, with the help for every command added from the program itself.
+
+| Decision | Reason |
+| --- | --- |
+| The LLM has one tool, which runs a Fly script | It can do whatever Fly can, a new command needs no extra work, and what it did can be read and repeated |
+| A step is read before it runs, to see if it needs agreement | The language can't make up a command's name as it runs, so reading finds every one. `reasons_to_ask` does this. A new command that writes a file or loses work must be added there |
+| Only names are shared until the person says otherwise | Data often belong to other people. Once sent they can't be taken back |
+| The conversation is only ever added to | Newer Claude models refuse a conversation in which something earlier was changed |
+| Signing in is left to Anthropic's program `ant` | Anthropic documents it for programs on a person's own computer. Fly has no client ID of its own with Anthropic, and must not borrow another program's or handle its sign-in |
+| Fly's sign-in has a folder of its own | `ant` makes each named sign-in the one that all other programs use, which could change who pays for them |
+| A provider's own software is used to talk to it | It handles retries and changes to the service |
+
+The LLM's limits must not depend on its good behaviour. While one of its steps runs, `ask_llm`, `set_llm` and
+`set_llm_key`, `sign_in_llm` and `sign_out_llm` refuse to work.
+
+Anthropic's terms ask for keys, not `ant`, in products offered to other people. Before Fly is released, check them again. Its
+[OAuth apps](https://platform.claude.com/docs/en/manage-claude/oauth-apps/overview) need a server that holds Fly's own
+credentials, so they don't suit a program that runs only on the person's computer.
+
+No test talks to a real LLM. The tests use a made-up provider, and stand-ins for Anthropic's server and for `ant`.
 
 ## Limits
 

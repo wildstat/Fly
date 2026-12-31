@@ -102,7 +102,8 @@ const atData = () => here() && looking === "data";
 const chosen = () => atData() && v().columns.length > 0;
 const TOOLS = [
   ["File", ["Open", "open"], ["New table", newTable], ["Save", "save", here], ["Rename", "rename", here]],
-  ["Show", ["Data table", () => look("data"), () => true, () => looking === "data"], ["GraphIt", () => look("graph"), here, () => looking === "graph"]],
+  ["Show", ["Data table", () => look("data"), () => true, () => looking === "data"], ["GraphIt", () => look("graph"), here, () => looking === "graph"],
+    ["LLM", () => toggleLLM(), () => true, () => llmOpen]],
   ["Edit", ["Undo", () => command("undo"), () => table()?.can_undo], ["Redo", () => command("redo"), () => table()?.can_redo],
     ["Copy", () => copy(), atData], ["Paste", pasteButton, atData], ["Clear", clearCells, atData]],
   ["Rows", ["Add rows", "add_rows", here], ["Delete rows", () => command("delete_rows"), picked],
@@ -930,9 +931,10 @@ function draw() {
 }
 
 /* Other programs can change the same tables through the API, so look for news. */
-const polling = setInterval(() => { if (!busy && !editor && !document.hidden) refresh(true).catch(() => {}); }, 2000);
+const polling = setInterval(() => { if (catalogue && !busy && !editor && !document.hidden) refresh(true).catch(() => {}); }, 2000);
 
-(async () => {
+/* Begin once graph.js and llm.js are here too, because drawing uses them. */
+addEventListener("DOMContentLoaded", async () => {
   try { catalogue = await api("commands"); await refresh(); if (!table()) draw(); }
   catch (e) { say(e.message); }
-})();
+});

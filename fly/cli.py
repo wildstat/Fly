@@ -1,6 +1,7 @@
 """The fly command: window, terminal, batch and web API."""
 
 import argparse
+import getpass
 import sys
 import webbrowser
 
@@ -121,6 +122,28 @@ def completions(interpreter, line, word):
     return sorted({o for o in options if o.startswith(word)})
 
 
+def _join_llm(interpreter, read):
+    """Let ask_llm show its steps in the terminal and ask about them."""
+    def tell(step):
+        if step["state"] == "failed":
+            return print(f"Error: {step['error']}")
+        print(f"{interpreter.llm.provider.title}: {step['purpose'] or 'Running a step.'}")
+        print("\n".join(f"  | {line}" for line in step["script"].splitlines()))
+
+    def approve(step):
+        print(" ".join(step["reasons"]))
+        while True:
+            try:
+                answer = read("Run this step? yes or no: ").strip().lower()
+            except EOFError:
+                return False
+            if answer in ("yes", "y", "no", "n"):
+                return answer[0] == "y"
+    interpreter.approve, interpreter.tell = approve, tell
+    interpreter.tell_value = lambda x: print(language.show(x))
+    interpreter.read_secret = getpass.getpass
+
+
 def run_terminal(options, read=None):
     interpreter = language.Interpreter()
     if read is None:
@@ -140,6 +163,7 @@ def run_terminal(options, read=None):
             readline.parse_and_bind("bind ^I rl_complete" if libedit else "tab: complete")
         except ImportError:
             pass
+    _join_llm(interpreter, read)
     print(f'Fly {__version__}. Write help() for help, or quit to leave.')
     _open_files(interpreter, options.files)
     told = []
