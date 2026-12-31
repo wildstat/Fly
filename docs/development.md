@@ -87,7 +87,7 @@ button is pressed or a setting is written.
 ## LLM
 
 `llm.py` holds the conversation, `llm_providers.py` talks to each company, `llm_keys.py` keeps the keys,
-`llm_sign_in.py` signs in without one, `llm_service.py` holds how to reach a company's own service, and
+`llm_sign_in.py` signs in without one, and
 `llm_instructions.md` is what the LLM is told, with the help for every command added from the program itself.
 
 | Decision | Reason |
@@ -98,12 +98,10 @@ button is pressed or a setting is written.
 | The conversation is only ever added to | Newer Claude models refuse a conversation in which something earlier was changed |
 | Signing in is left to Anthropic's program `ant` | Anthropic documents it for programs on a person's own computer. Fly has no client ID of its own with Anthropic, and must not borrow another program's or handle its sign-in |
 | Fly's sign-in has a folder of its own | `ant` makes each named sign-in the one that all other programs use, which could change who pays for them |
-| A company's own service is only settings, filled in by the person | Such addresses are private to the company, and this repository is public. Never put any company's names, addresses or models in the code, documentation, tests, commits or issues |
-| A person must agree before the service's address changes | Whoever answers there gets the key, and the token script is a program. Otherwise a script from someone else could take the key |
 | A provider's own software is used to talk to it | It handles retries and changes to the service |
 
 The LLM's limits must not depend on its good behaviour. While one of its steps runs, `ask_llm`, `set_llm` and
-`set_llm_key`, `sign_in_llm`, `sign_out_llm` and `set_llm_service` refuse to work.
+`set_llm_key`, `sign_in_llm` and `sign_out_llm` refuse to work.
 
 Anthropic's terms ask for keys, not `ant`, in products offered to other people. Before Fly is released, check them again. Its
 [OAuth apps](https://platform.claude.com/docs/en/manage-claude/oauth-apps/overview) need a server that holds Fly's own
@@ -139,7 +137,7 @@ the examples in these documents. GitHub runs them all on macOS, Windows and Linu
 1. Raise `__version__` in `fly/__init__.py`, and the version in the file names in the README's install steps. A test
    checks that they match.
 2. Merge into `main`, and wait for the tests to pass there. They also install Fly from a `.zip` like the one people get.
-3. On GitHub, publish a release from `main` with a new tag named after the version, such as `v0.9.3`. Nothing needs to be
+3. On GitHub, publish a release from `main` with a new tag named after the version, such as `v0.12.0`. Nothing needs to be
    attached: people install the "Source code (zip)" file that GitHub makes from the tag. A tag made before the merge
    would give them the older code.
 

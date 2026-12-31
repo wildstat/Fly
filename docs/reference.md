@@ -690,7 +690,7 @@ Changing the provider, the model, how to connect or what is shared starts a new 
 
 | Setting | Meaning |
 | --- | --- |
-| `provider` (optional) | The company's LLM to use. "claude" is Claude from Anthropic. "company_claude" is Claude from your company's own service. |
+| `provider` (optional) | The company's LLM to use. For now this is "claude". |
 | `model` (optional) | The model, such as "claude-opus-5-6". Left out, a new provider's usual one. |
 | `connect_with` (optional) | "key" uses the key from set_llm_key. "sign_in" uses the sign-in from sign_in_llm. |
 | `share` (optional) | "names" sends the names and settings of tables and columns, and numbers of rows. "results" also sends everything that the LLM's steps show, which can include your data. |
@@ -708,28 +708,6 @@ The key is kept in the computer's password store, and used from then on. An empt
 | Setting | Meaning |
 | --- | --- |
 | `provider` (optional) | The provider that the key is for. |
-
-### set_llm_service
-
-`set_llm_service(address: missing, key_header: missing, token_script: missing, script_variables: missing, models: missing)`
-
-Say where your company's own Claude service is and how to reach it. Anything left out stays as it is.
-
-It works in the terminal, and asks you to agree, because your key is sent to this address. The settings are kept on this computer. Choose the service with set_llm("company_claude"), and save its key with set_llm_key("company_claude").
-
-| Setting | Meaning |
-| --- | --- |
-| `address` (optional) | Where the service is, starting with https://. |
-| `key_header` (optional) | The name of the header that carries your key. "" sends the key as Anthropic's own service takes it. |
-| `token_script` (optional) | A Python script on this computer that prints a token, for a service that needs one with each request. "" for none. |
-| `script_variables` (optional) | Environment variables for that script, as text: "NAME=value, OTHER=value". |
-| `models` (optional) | The names of the service's models, as text with commas between them. The first is the usual one. |
-
-### llm_service
-
-`llm_service()`
-
-The settings of your company's own Claude service, as a map.
 
 ### sign_in_llm
 

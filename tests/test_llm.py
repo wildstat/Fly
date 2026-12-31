@@ -295,6 +295,13 @@ def test_a_key_is_needed(run):
     assert run.llm.state == "ready" and run.llm.events == []
 
 
+def test_settings_from_another_version_keep_what_still_holds():
+    settings.write_setting("llm", {"provider": "gone", "model": "its-model", "connect_with": "sign_in", "share": "results", "ask_first": "every_step"})
+    now = language.Interpreter().llm.settings
+    assert (now["provider"], now["model"]) == ("claude", "claude-opus-5-6")
+    assert (now["share"], now["ask_first"]) == ("results", "every_step")
+
+
 @pytest.mark.parametrize("saved", ["text", {"provider": "gone"}, {"share": 5}, {"model": ["x"]}, {"other": 1}])
 def test_damaged_settings_give_the_usual_ones(saved):
     settings.write_setting("llm", saved)
@@ -623,109 +630,6 @@ def test_finding_the_program(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path / "here")
     monkeypatch.setenv("PATH", f":.:{tmp_path / 'apache'}:{right.parent}:/usr/bin:/bin")
     assert ClaudeSignIn().program() == [str(right)]
-
-
-# ---------------------------------------------------------------- a company's own service, with the same stand-in
-
-@pytest.fixture
-def company(run, anthropic, monkeypatch):
-    """The company's service is at the stand-in, and someone at the terminal agrees to everything."""
-    monkeypatch.setenv("COMPANY_LLM_KEY", "my-app")
-    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:1")  # Anthropic's own address must not be used
-    run.approve = lambda step: True
-    run.run(f'set_llm("company_claude")\nset_llm_service(address: "http://127.0.0.1:{anthropic.server_address[1]}/base", models: "big-1, small-1")')
-    return run
-
-
-def headers_sent(server, i=-1):
-    return {k.lower(): x for k, x in server.requests[i][0].items()}
-
-
-def test_company_service(company, anthropic, tmp_path, monkeypatch):
-    script = tmp_path / "token.py"
-    script.write_text('import os\nprint("token-for-" + os.environ["PLACE"])')
-    company.run(f'set_llm_service(key_header: "x-app", token_script: "{script.as_posix()}", script_variables: "PLACE=here, B=2")')
-    assert company.llm.settings["model"] == "big-1"
-    anthropic.answers = [SAID, SAID]
-    assert ask(company) == "Hello."
-    sent, body = headers_sent(anthropic), anthropic.requests[0][1]
-    assert sent["authorization"] == "Bearer token-for-here" and sent["x-app"] == "my-app"
-    assert "test-key" not in str(sent) and "anthropic-beta" not in sent and "fallbacks" not in body  # Anthropic's own key stays out of it
-    assert body["model"] == "big-1" and body["system"][0]["cache_control"] == {"type": "ephemeral"}
-    monkeypatch.setenv("COMPANY_LLM_TOKEN", "given-token")
-    ask(company)
-    assert headers_sent(anthropic)["authorization"] == "Bearer given-token"
-    assert "token-for" not in json.dumps(company.llm.describe()) + company.llm.sent_text
-
-
-def test_company_service_with_only_a_key(company, anthropic):
-    anthropic.answers = [SAID, SAID]
-    ask(company)
-    assert any(x in ("my-app", "Bearer my-app") for x in headers_sent(anthropic).values())
-    company.run('set_llm_service(key_header: "x-app")')
-    ask(company)
-    assert headers_sent(anthropic)["x-app"] == "my-app"
-
-
-@pytest.mark.parametrize("code", ["raise SystemExit(1)", "pass", 'print("Please sign in first")'])
-def test_company_token_script_that_fails(company, anthropic, tmp_path, code):
-    script = tmp_path / "token.py"
-    script.write_text(code)
-    company.run(f'set_llm_service(key_header: "x-app", token_script: "{script.as_posix()}")')
-    with pytest.raises(StatError, match="did not give a token"):
-        ask(company)
-    assert anthropic.requests == []
-
-
-@pytest.mark.parametrize("bad", ['address: "http://example.com"', 'address: "https://me:word@example.com"', 'address: "example.com"', "address: 5",
-                                 'key_header: "a b"', 'token_script: "/no/such/file.py"', 'script_variables: "PLACE"', 'models: "two words"'])
-def test_company_settings_are_checked(company, bad):
-    before = company.llm.provider.service.settings
-    with pytest.raises(StatError):
-        company.run(f"set_llm_service({bad})")
-    assert company.llm.provider.service.settings == before
-
-
-def test_company_service_that_is_not_ready(run, monkeypatch, company):
-    company.run('set_llm_service(models: "other-1")')
-    assert run.llm.settings["model"] == "other-1"  # the old one is no longer offered
-    company.run('set_llm_service(address: "")')
-    with pytest.raises(StatError, match="Fill in the address"):
-        ask(run)
-    settings.write_setting("llm_service", {"address": "https://example.com", "models": 5})
-    again = language.Interpreter()
-    again.run('set_llm("company_claude")')
-    with pytest.raises(StatError, match="name of a model"):
-        again.llm.ask("x")
-    monkeypatch.delenv("COMPANY_LLM_KEY")
-    with pytest.raises(StatError, match="Claude needs a key from your company's service. Save it"):
-        again.llm.ask("x")
-
-
-def test_only_a_person_can_change_the_service(run, fake_llm):
-    change = 'set_llm_service(address: "https://example.com")'
-    with pytest.raises(StatError, match="A person must agree"):
-        run.run(change)
-    asked = []
-    run.approve = lambda step: asked.append(step["reasons"][0])
-    with pytest.raises(StatError, match="not changed"):
-        run.run(change)
-    assert "https://example.com" in asked[0]
-    fake_llm.answers = [[change], "Can't."]
-    run.llm.ask("x", approve=lambda step: True)
-    assert "can't change where it is" in steps(run)[0]["error"]
-    run.run("print(llm_service())")
-    assert '"address": ""' in run.shown[-1]
-
-
-def test_api_service(api):
-    now = api("llm/service", {"provider": "company_claude", "address": "https://example.com", "models": "a, b"})
-    assert now["service"] is None  # another provider is in use
-    now = api("llm/settings", {"provider": "company_claude"})
-    assert now["service"]["address"] == "https://example.com" and now["model"] == "a"
-    assert "https://" in api("llm/service", {"provider": "company_claude", "address": "http://example.com"}, expect=400)["error"]
-    api("llm/service", {"provider": "claude", "address": "https://example.com"}, expect=400)
-    api("llm/service", {"provider": "company_claude", "other": "x"}, expect=400)
 
 
 def test_turns_become_messages():

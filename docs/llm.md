@@ -5,8 +5,7 @@ no sex recorded, then compare body mass between the species". The LLM does it by
 [Fly language](language.md), so it can do what a script can do and nothing else. You see every step, and each one is in
 the script that Fly keeps, so the work can be repeated without the LLM.
 
-The LLM is Claude, either from Anthropic or from [your own company's service](#your-companys-own-service). Others can be
-[added](#adding-a-provider).
+Claude, from Anthropic, is the only provider so far. Others can be [added](#adding-a-provider).
 
 ## Before the first time
 
@@ -47,28 +46,6 @@ The key is kept in your computer's password store: Keychain on a Mac, Credential
 Linux. Fly never writes it in a file, a script or a message. If there is no password store, Fly forgets the key when it
 quits. In the terminal, `set_llm_key("claude")` asks for the key without showing it. A key in the environment variable
 `ANTHROPIC_API_KEY` works too, and suits batch mode.
-
-### Your company's own service
-
-Some companies run a service of their own that offers Claude. What you ask then goes there, and not straight to Anthropic.
-Fly can use it if it answers the way Anthropic's Messages API does. Press **Claude (your company's service)** beside
-Provider, fill in these, and press **Save service**. The people who run the service can tell you what to write.
-
-| Setting | In scripts | Holds |
-| --- | --- | --- |
-| Address | `address` | Where the service is, such as `https://llm.example.com/claude`. Fly adds `/v1/messages` |
-| Key header | `key_header` | The name of the header that carries your key or application ID. Empty sends the key as Anthropic takes it |
-| Token script | `token_script` | A Python script on your computer that prints a token. Fly runs it before each request, and doesn't keep the token |
-| For script | `script_variables` | Environment variables for that script, such as `REGION=east, LEVEL=test` |
-| Models | `models` | The names of the models, with commas between them. Each gets a button, and the first is the usual one |
-
-Then save your key, or application ID, beside **Key**. The settings are kept with Fly's other settings on your computer, and
-the key in its password store. None of them is ever sent to Anthropic, or put in a script by the window.
-
-In the terminal, `set_llm_service(address: "https://llm.example.com/claude", models: "large, small")` does the same, and
-asks you to agree, because your key is sent to that address and the token script is a program that Fly will run. Then use
-`set_llm_key("company_claude")` and `set_llm("company_claude")`. For batch mode, make the settings once in the window or
-terminal. The environment variables `COMPANY_LLM_KEY` and `COMPANY_LLM_TOKEN` can give the key and a token.
 
 ## In the window
 
@@ -134,8 +111,6 @@ come out the same each time, use the script the LLM made and not the request.
 | `set_llm_key(provider)` | Type in a key, in the terminal only |
 | `sign_in_llm(provider)` | Sign in in the browser, in the terminal only |
 | `sign_out_llm(provider)` | End the sign-in |
-| `set_llm_service(address: ..., ...)` | Say how to reach your company's service, in the terminal only |
-| `llm_service()` | Those settings |
 | `start_llm_conversation()` | Forget what was said |
 | `llm_settings()` | The present choices |
 | `llm_sent()` | Everything sent in this conversation |

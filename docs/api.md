@@ -53,7 +53,6 @@ holds each request, step, reply and problem.
 | `POST /api/llm/new` | Start a new conversation |
 | `POST /api/llm/settings` | Change `provider`, `model`, `connect_with`, `share` or `ask_first` |
 | `POST /api/llm/key` | Save a key: `{"provider": "claude", "key": "..."}`. An empty key removes it |
-| `POST /api/llm/service` | Say how to reach a company's own service: `{"provider": "company_claude", "address": "https://..."}`, with `key_header`, `token_script`, `script_variables` and `models` if needed. `service` in `GET /api/llm` has the present ones |
 | `POST /api/llm/sign_in` | Open the browser for signing in: `{"provider": "claude"}`. Answers at once. Look at `sign_in` in `GET /api/llm` until its `state` is "signed_in", or its `problem` says why not |
 | `POST /api/llm/cancel_sign_in` | Stop waiting for the person to sign in |
 | `POST /api/llm/sign_out` | End the sign-in |

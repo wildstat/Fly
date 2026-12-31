@@ -739,7 +739,7 @@ def _set_llm(run, provider=None, model=None, connect_with=None, share=None, ask_
 
     Changing the provider, the model, how to connect or what is shared starts a new conversation.
 
-    provider: The company's LLM to use. "claude" is Claude from Anthropic. "company_claude" is Claude from your company's own service.
+    provider: The company's LLM to use. For now this is "claude".
     model: The model, such as "claude-opus-5-6". Left out, a new provider's usual one.
     connect_with: "key" uses the key from set_llm_key. "sign_in" uses the sign-in from sign_in_llm.
     share: "names" sends the names and settings of tables and columns, and numbers of rows. "results" also sends everything
@@ -774,39 +774,6 @@ def _set_llm_key(run, provider="claude"):
     where = run.llm.save_key(chosen, key)
     run.write("Saved in this computer's password store." if where == "password store" else
               "This computer has no password store that Fly can use, so the key will be forgotten when Fly quits.")
-
-
-@_builtin("LLM")
-def _set_llm_service(run, address=None, key_header=None, token_script=None, script_variables=None, models=None):
-    """Say where your company's own Claude service is and how to reach it. Anything left out stays as it is.
-
-    It works in the terminal, and asks you to agree, because your key is sent to this address. The settings are kept on this
-    computer. Choose the service with set_llm("company_claude"), and save its key with set_llm_key("company_claude").
-
-    address: Where the service is, starting with https://.
-    key_header: The name of the header that carries your key. "" sends the key as Anthropic's own service takes it.
-    token_script: A Python script on this computer that prints a token, for a service that needs one with each request. "" for none.
-    script_variables: Environment variables for that script, as text: "NAME=value, OTHER=value".
-    models: The names of the service's models, as text with commas between them. The first is the usual one.
-    """
-    from . import llm
-    if run.llm.is_running_a_step:
-        raise StatError("An LLM can't change where it is.")
-    if run.approve is None:
-        raise StatError("A person must agree to this. Use set_llm_service in the terminal, or the LLM panel in the window.")
-    given = {k: x for k, x in (("address", address), ("key_header", key_header), ("token_script", token_script),
-                               ("script_variables", script_variables), ("models", models)) if x is not None}
-    shown = ", ".join(f"{k}: {show(x)}" for k, x in given.items())
-    if not given or not run.approve({"reasons": [f"Your key will be sent to this service, and any token script will be run. {shown}."]}):
-        raise StatError("The service's settings were not changed.")
-    run.llm.set_service(llm.provider_called("company_claude"), **given)
-
-
-@_builtin("LLM")
-def _llm_service(run):
-    """The settings of your company's own Claude service, as a map."""
-    from . import llm
-    return llm.provider_called("company_claude").service.settings
 
 
 @_builtin("LLM")

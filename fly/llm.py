@@ -8,7 +8,6 @@ everything it does is in the script that Fly keeps.
     llm_providers how to talk to each company's LLMs
     llm_keys      where the keys are kept
     llm_sign_in   signing in without a key
-    llm_service   where a company's own service is
 """
 
 import copy
@@ -42,8 +41,7 @@ TOOL = {"name": "run_fly_script",
         "settings": {"type": "object", "additionalProperties": False, "required": ["purpose", "script"], "properties": {
             "purpose": {"type": "string", "description": "What this script does, in one short sentence for the person."},
             "script": {"type": "string", "description": "The script, with one step on each line."}}}}
-LLM_FUNCTIONS = ("ask_llm", "set_llm", "set_llm_key", "sign_in_llm", "sign_out_llm", "set_llm_service", "llm_service",
-                 "start_llm_conversation", "llm_settings", "llm_sent")
+LLM_FUNCTIONS = ("ask_llm", "set_llm", "set_llm_key", "sign_in_llm", "sign_out_llm", "start_llm_conversation", "llm_settings", "llm_sent")
 
 
 def instructions(share):
@@ -177,8 +175,11 @@ class Conversation:
         self._answered, self._answer, self._asked = threading.Event(), False, None
         saved = read_settings().get("llm")
         self.settings = {"provider": next(iter(PROVIDERS)), "model": None, "connect_with": "key", "share": "names", "ask_first": "saving"}
+        saved = {k: x for k, x in saved.items() if k in self.settings} if isinstance(saved, dict) else {}
+        if saved.get("provider") not in (None, *PROVIDERS):  # another version of Fly has it. The other choices still hold.
+            saved = {k: x for k, x in saved.items() if k not in ("provider", "model")}
         try:
-            self.change(**{k: x for k, x in saved.items() if k in self.settings and x != ""} if isinstance(saved, dict) else {})
+            self.change(**saved)
         except StatError:  # the file was damaged, or is from another version of Fly
             self.change()
         self._clear()
@@ -203,8 +204,7 @@ class Conversation:
             if not re.fullmatch(r"[\w.:@/\-]{1,200}", model):
                 raise StatError('Give the model by its name, such as "claude-opus-5-6".')
             new["model"] = model
-        models = PROVIDERS[new["provider"]].models
-        new["model"] = new["model"] or (models[0].name if models else "")
+        new["model"] = new["model"] or PROVIDERS[new["provider"]].models[0].name
         if connect_with is not None:
             new["connect_with"] = choose(connect_with, CONNECT_WITH, "way to connect")
         if new["connect_with"] == "sign_in" and not PROVIDERS[new["provider"]].sign_in:
@@ -258,21 +258,6 @@ class Conversation:
             provider.sign_in.sign_in_from_terminal()
         done()
 
-    def set_service(self, provider, **changes):
-        """Say where a company's own service is. Whoever answers there gets the key, so an LLM or a script can't do this alone."""
-        if not provider.service:
-            raise StatError(f"{provider.title} from {provider.company} has no such settings.")
-        with self._alone():
-            offered = [m.name for m in provider.models]
-            provider.service.change(**changes)
-            if provider is self.provider:
-                now = [m.name for m in provider.models]
-                if now and (not self.settings["model"] or self.settings["model"] in offered and self.settings["model"] not in now):
-                    self.change(model=now[0])
-                    if self.remember:
-                        write_setting("llm", self.settings)
-                self._clear()
-
     def sign_out(self, provider):
         if not provider.sign_in:
             raise StatError(f"{provider.title} can be used only with a key.")
@@ -301,7 +286,6 @@ class Conversation:
         """Everything the window shows about the LLM. The key itself is never included."""
         return {**self.settings, "state": self.state, "stopping": self.stopping and self._working.locked(),
                 "key": llm_keys.find_key(self.provider)[1],
-                "service": self.provider.service and self.provider.service.settings,
                 "sign_in": self.provider.sign_in and self.provider.sign_in.describe(), "events": copy.deepcopy(self.events),
                 "providers": [{"name": p.name, "title": p.title, "company": p.company, "key_page": p.key_page,
                                "key_variable": p.key_variable, "models": [vars(m) for m in p.models]} for p in PROVIDERS.values()]}
@@ -349,20 +333,14 @@ class Conversation:
         if not isinstance(request, str) or not request.strip():
             raise StatError("Write what you want the LLM to do first.")
         p = self.provider
-        if p.service and not p.service.settings["address"]:
-            raise StatError("Fill in the address of your company's service in the LLM panel, or with set_llm_service in the terminal.")
         if self.settings["connect_with"] == "sign_in":
             if p.sign_in.describe()["state"] != "signed_in":
                 raise StatError(f'You are not signed in to {p.company}. Press "Sign in" in the LLM panel, or use sign_in_llm("{p.name}") '
                                 "in the terminal.")
         elif not llm_keys.find_key(p)[0]:
-            where = f"Get one at {p.key_page}, then save" if p.key_page else "Save"
-            raise StatError(f"{p.title} needs a key from {p.company}. {where} it in the LLM panel "
+            raise StatError(f"{p.title} needs a key from {p.company}. Get one at {p.key_page}, then save it in the LLM panel "
                             f'or with set_llm_key("{p.name}") in the terminal.' + (
                                 " You can also sign in instead." if p.sign_in else ""))
-
-        if not self.settings["model"]:
-            raise StatError("Write the name of a model first, in the LLM panel or with set_llm.")
 
     def _work(self, request, approve, tell, forward, echo, inside):
         stopped = lambda: self.stopping or inside and self.interpreter.cancelled

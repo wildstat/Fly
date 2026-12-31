@@ -7,7 +7,6 @@ in Fly needs to change: the window, the language and the web API all read this l
 from dataclasses import dataclass, field
 
 from .errors import StatError
-from .llm_service import CompanyService
 from .llm_sign_in import ClaudeSignIn
 
 
@@ -58,8 +57,7 @@ class Provider:
     key_variable = ""  # the environment variable that can hold a key
     key_page = ""  # where to get a key
     sign_in = None  # for signing in without a key, where the company allows it: see llm_sign_in.py
-    models = ()  # the first is the usual one. If there are none, the person writes a name
-    service = None  # what the person has to say about where the service is: see llm_service.py
+    models = ()  # the first is the usual one
 
     def reply(self, key, model, instructions, tools, turns, stopped):
         """Send the conversation and return the LLM's Turn.
@@ -85,51 +83,47 @@ class Claude(Provider):
     # If one of these declines by mistake, Anthropic passes the request to another Claude model.
     FALLBACK = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2")
     MOST_WORDS = 32_000  # the most tokens in one reply
-    NOT_ACCEPTED = "Anthropic did not accept the key. Check it, or make a new one."
     ENDED = "The sign-in to Anthropic has ended. Sign in again."
 
     def reply(self, key, model, instructions, tools, turns, stopped):
         import anthropic
         from anthropic.lib.credentials import WorkloadIdentityError
         access = "key" if key else "sign-in"
-        they = self.company[0].upper() + self.company[1:]
-        request = {"model": model, "max_tokens": self.MOST_WORDS, "messages": [self.message(t) for t in turns],
-                   "tools": [{"name": t["name"], "description": t["description"], "input_schema": t["settings"]} for t in tools]}
+        extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"} if model in self.FALLBACK else {}
         try:
-            with self.client(key) as client, self.stream(client, instructions, request) as stream:
+            with self.client(key) as client, client.beta.messages.stream(
+                    model=model, max_tokens=self.MOST_WORDS, system=instructions, cache_control={"type": "ephemeral"},
+                    tools=[{"name": t["name"], "description": t["description"], "input_schema": t["settings"]} for t in tools],
+                    messages=[self.message(t) for t in turns], **extra) as stream:
                 for _ in stream:
                     if stopped():
                         raise StatError("Stopped.")
                 answer = stream.get_final_message()
         except anthropic.AuthenticationError:
-            raise StatError(self.NOT_ACCEPTED if key else self.ENDED) from None
+            raise StatError("Anthropic did not accept the key. Check it, or make a new one." if key else self.ENDED) from None
         except anthropic.PermissionDeniedError as e:
-            raise StatError(f"This {access} is not allowed to do that. {they} says: {self.reason(e)}") from None
+            raise StatError(f"This {access} is not allowed to do that. Anthropic says: {self.reason(e)}") from None
         except anthropic.NotFoundError:
-            raise StatError(f'{they} has no model called "{model}" that this {access} can use.') from None
+            raise StatError(f'Anthropic has no model called "{model}" that this {access} can use.') from None
         except anthropic.RateLimitError:
-            raise StatError(f"{they} says this {access} has reached its limit for now. Wait a little and try again.") from None
+            raise StatError(f"Anthropic says this {access} has reached its limit for now. Wait a little and try again.") from None
         except anthropic.APIStatusError as e:
             if e.status_code >= 500:
-                raise StatError(f"{they} is having a problem. Try again in a few minutes.") from None
-            raise StatError(f"{they} could not use the request. It says: {self.reason(e)}") from None
+                raise StatError("Anthropic is having a problem. Try again in a few minutes.") from None
+            raise StatError(f"Anthropic could not use the request. It says: {self.reason(e)}") from None
         except anthropic.APIConnectionError:
-            raise StatError(f"Can't reach {self.company}. Check the connection.") from None
+            raise StatError("Can't reach Anthropic. Check the internet connection.") from None
         except (anthropic.CredentialsError, WorkloadIdentityError) as e:  # the sign-in is not there, or can't be renewed
             if (getattr(e, "status_code", None) or 0) >= 500:
-                raise StatError(f"{they} is having a problem. Try again in a few minutes.") from None
+                raise StatError("Anthropic is having a problem. Try again in a few minutes.") from None
             raise StatError(self.ENDED) from None
         except anthropic.AnthropicError as e:
-            raise StatError(f"The conversation with {self.company} failed ({type(e).__name__}). Try again.") from None
+            raise StatError(f"The conversation with Anthropic failed ({type(e).__name__}). Try again.") from None
         except ValueError as e:
             if isinstance(e, StatError):
                 raise
             raise StatError("Claude's answer could not be read. Try again.") from None
         return self.turn(answer)
-
-    def stream(self, client, instructions, request):
-        extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"} if request["model"] in self.FALLBACK else {}
-        return client.beta.messages.stream(**request, system=instructions, cache_control={"type": "ephemeral"}, **extra)
 
     def client(self, key):
         """Both ways are named outright, so a key or sign-in that belongs to other software is never used by chance."""
@@ -167,28 +161,4 @@ class Claude(Provider):
         return str(inner.get("message") if isinstance(inner, dict) else "") or f"error {error.status_code}"
 
 
-class CompanyClaude(Claude):
-    """Claude from a service that the person's own company runs. Where it is and how to reach it are settings, never part of Fly."""
-
-    name = "company_claude"
-    title = "Claude"
-    company = "your company's service"
-    key_variable = "COMPANY_LLM_KEY"
-    key_page = ""
-    sign_in = None
-    service = CompanyService()
-    NOT_ACCEPTED = "Your company's service did not accept the key or the token. Check the key and the service's settings."
-
-    @property
-    def models(self):
-        return tuple(Model(name, name, "From your company's service") for name in self.service.model_names)
-
-    def client(self, key):
-        return self.service.client(key)
-
-    def stream(self, client, instructions, request):
-        """Only what every such service can be expected to have: nothing that Anthropic calls beta."""
-        return client.messages.stream(**request, system=[{"type": "text", "text": instructions, "cache_control": {"type": "ephemeral"}}])
-
-
-PROVIDERS = {p.name: p for p in (Claude(), CompanyClaude())}
+PROVIDERS = {p.name: p for p in (Claude(),)}
