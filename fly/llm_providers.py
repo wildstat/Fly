@@ -7,7 +7,6 @@ in Fly needs to change: the window, the language and the web API all read this l
 from dataclasses import dataclass, field
 
 from .errors import StatError
-from .llm_sign_in import ClaudeSignIn
 
 
 @dataclass(frozen=True)
@@ -56,13 +55,11 @@ class Provider:
     company = ""  # who receives what is sent
     key_variable = ""  # the environment variable that can hold a key
     key_page = ""  # where to get a key
-    sign_in = None  # for signing in without a key, where the company allows it: see llm_sign_in.py
     models = ()  # the first is the usual one
 
     def reply(self, key, model, instructions, tools, turns, stopped):
         """Send the conversation and return the LLM's Turn.
 
-        key is None if the person chose to connect by signing in.
         tools is a list of {"name", "description", "settings"}, with settings as a JSON schema.
         stopped() becomes true when the person no longer wants the answer. Raise StatError for any problem.
         """
@@ -75,7 +72,6 @@ class Claude(Provider):
     company = "Anthropic"
     key_variable = "ANTHROPIC_API_KEY"
     key_page = "https://platform.claude.com/settings/keys"
-    sign_in = ClaudeSignIn()
     models = (Model("claude-opus-5-6", "Opus 5.6", "Best for most work"),
               Model("claude-sonnet-5-6", "Sonnet 5.6", "Costs less"),
               Model("claude-haiku-5-5", "Haiku 5.5", "Costs least, for simple requests"),
@@ -83,15 +79,12 @@ class Claude(Provider):
     # If one of these declines by mistake, Anthropic passes the request to another Claude model.
     FALLBACK = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2")
     MOST_WORDS = 32_000  # the most tokens in one reply
-    ENDED = "The sign-in to Anthropic has ended. Sign in again."
 
     def reply(self, key, model, instructions, tools, turns, stopped):
         import anthropic
-        from anthropic.lib.credentials import WorkloadIdentityError
-        access = "key" if key else "sign-in"
         extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"} if model in self.FALLBACK else {}
         try:
-            with self.client(key) as client, client.beta.messages.stream(
+            with anthropic.Anthropic(api_key=key) as client, client.beta.messages.stream(
                     model=model, max_tokens=self.MOST_WORDS, system=instructions, cache_control={"type": "ephemeral"},
                     tools=[{"name": t["name"], "description": t["description"], "input_schema": t["settings"]} for t in tools],
                     messages=[self.message(t) for t in turns], **extra) as stream:
@@ -100,23 +93,19 @@ class Claude(Provider):
                         raise StatError("Stopped.")
                 answer = stream.get_final_message()
         except anthropic.AuthenticationError:
-            raise StatError("Anthropic did not accept the key. Check it, or make a new one." if key else self.ENDED) from None
+            raise StatError("Anthropic did not accept the key. Check it, or make a new one.") from None
         except anthropic.PermissionDeniedError as e:
-            raise StatError(f"This {access} is not allowed to do that. Anthropic says: {self.reason(e)}") from None
+            raise StatError(f"This key is not allowed to do that. Anthropic says: {self.reason(e)}") from None
         except anthropic.NotFoundError:
-            raise StatError(f'Anthropic has no model called "{model}" that this {access} can use.') from None
+            raise StatError(f'Anthropic has no model called "{model}" that this key can use.') from None
         except anthropic.RateLimitError:
-            raise StatError(f"Anthropic says this {access} has reached its limit for now. Wait a little and try again.") from None
+            raise StatError("Anthropic says this key has reached its limit for now. Wait a little and try again.") from None
         except anthropic.APIStatusError as e:
             if e.status_code >= 500:
                 raise StatError("Anthropic is having a problem. Try again in a few minutes.") from None
             raise StatError(f"Anthropic could not use the request. It says: {self.reason(e)}") from None
         except anthropic.APIConnectionError:
             raise StatError("Can't reach Anthropic. Check the internet connection.") from None
-        except (anthropic.CredentialsError, WorkloadIdentityError) as e:  # the sign-in is not there, or can't be renewed
-            if (getattr(e, "status_code", None) or 0) >= 500:
-                raise StatError("Anthropic is having a problem. Try again in a few minutes.") from None
-            raise StatError(self.ENDED) from None
         except anthropic.AnthropicError as e:
             raise StatError(f"The conversation with Anthropic failed ({type(e).__name__}). Try again.") from None
         except ValueError as e:
@@ -124,11 +113,6 @@ class Claude(Provider):
                 raise
             raise StatError("Claude's answer could not be read. Try again.") from None
         return self.turn(answer)
-
-    def client(self, key):
-        """Both ways are named outright, so a key or sign-in that belongs to other software is never used by chance."""
-        import anthropic
-        return anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic(config=self.sign_in.config())
 
     @staticmethod
     def message(turn):
