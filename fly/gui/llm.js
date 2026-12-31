@@ -4,7 +4,6 @@
 
 const LLM_SHARE = { names: "Names only", results: "Names and results" };
 const LLM_ASK = { saving: "Before saving or closing", every_step: "Before every step" };
-const LLM_KEPT = { "password store": "A key is saved in this computer's password store.", memory: "This computer has no password store Fly can use, so the key is forgotten when Fly quits." };
 const LLM_STATES = { running: "Running", waiting: "Waiting for you", done: "Done", failed: "Did not finish", refused: "Not run" };
 
 let llm = null, llmText = "", llmOpen = false, llmView = "conversation";
@@ -97,7 +96,7 @@ function drawLLM() {
       own && button(llm.model, true, () => {}), llmParts.model, h("button", { type: "button", disabled: !idle, onclick: useModel }, "Use")),
     row("Key", llmParts.key, h("button", { type: "button", disabled: !idle, onclick: saveKey }, "Save key"),
       h("button", { type: "button", disabled: !idle || !["password store", "memory"].includes(llm.key), onclick: () => llmSend("key", { provider: p.name, key: "" }) }, "Remove key")),
-    h("p", { id: "llm-key-state" }, llm.key ? LLM_KEPT[llm.key] ?? `The key comes from the environment variable ${p.key_variable}.`
+    h("p", { id: "llm-key-state" }, llm.key ? llm.key_note
       : [`${p.title} needs a key, and ${p.company} charges for its use. `, h("a", { href: p.key_page, target: "_blank", rel: "noopener noreferrer" }, "Get a key")]),
     row(`${p.title} sees`, Object.keys(LLM_SHARE).map(x => button(LLM_SHARE[x], x === llm.share, () => llmChoose({ share: x }), explain("llm_share", x)))),
     h("p", { id: "llm-share" }, `Sent to ${p.company}: your requests. ${explain("llm_share", llm.share)}.`),

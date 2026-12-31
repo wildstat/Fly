@@ -41,8 +41,8 @@ variable.
 ### LLM
 
 These let a program [use an LLM](llm.md) as the window does. Each answers with everything about the conversation: the
-choices, `state` ("ready", "working" or "waiting"), where the `key` is kept but never the key itself, and `events`, which
-holds each request, step, reply and problem.
+choices, `state` ("ready", "working" or "waiting"), where the `key` is kept but never the key itself, `key_note`, which says
+that in words, and `events`, which holds each request, step, reply and problem.
 
 | Request | Does |
 | --- | --- |

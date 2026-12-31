@@ -1,5 +1,6 @@
 import json
 import re
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -255,6 +256,7 @@ def test_terminal(fake_llm, tmp_path, capsys, monkeypatch, password_store):
     out = capsys.readouterr().out
     assert "Fake: Step 0\n  | penguins.row_count\n344\n" in out and "Error: Line 1: Nothing is called" in out
     assert "It saves a file." in out and "Saved it." in out and Path(path).exists()
+    assert f"Your API key is saved in {llm_keys.PLACE}." in out
     assert "typed-key" not in out and list(password_store.kept.values()) == ["typed-key"]
 
 
@@ -275,6 +277,14 @@ def test_keys(password_store, monkeypatch, fake_llm):
             llm_keys.save_key(claude, bad)
 
 
+def test_where_the_key_is_said_to_be(monkeypatch, api):
+    place = {"darwin": "this Mac's Keychain", "win32": "Windows Credential Manager"}.get(sys.platform, "this computer's keyring")
+    assert llm_keys.PLACE == place
+    assert api("llm")["key_note"] == ""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "abc")
+    assert api("llm")["key_note"] == "Your API key comes from the environment variable ANTHROPIC_API_KEY."
+
+
 def test_without_a_password_store(password_store, monkeypatch):
     def fail(*args):
         raise RuntimeError("no store")
@@ -283,6 +293,7 @@ def test_without_a_password_store(password_store, monkeypatch):
     claude = llm_providers.PROVIDERS["claude"]
     assert llm_keys.find_key(claude) == (None, None)
     assert llm_keys.save_key(claude, "abc") == "memory" and llm_keys.find_key(claude) == ("abc", "memory")
+    assert "is not saved" in llm_keys.key_note(claude, "memory")
     llm_keys.remove_key(claude)
     assert llm_keys.find_key(claude) == (None, None)
 

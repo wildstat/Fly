@@ -25,8 +25,8 @@ A subscription to the company's own app, such as Claude Pro or ChatGPT Plus, doe
 
 You can save a key for each provider, and change between them.
 
-The key is kept in your computer's password store: Keychain on a Mac, Credential Manager on Windows, Secret Service on
-Linux. Fly never writes it in a file, a script or a message. If there is no password store, Fly forgets the key when it
+The key is saved in Keychain on a Mac, Credential Manager on Windows, or the keyring on Linux, so you enter it only once on
+each computer. Fly never writes it in a file, a script or a message. If Fly can't use that place, it forgets the key when it
 quits. In the terminal, `set_llm_key("claude")` asks for the key without showing it. A key in the environment
 variable above works too, and suits batch mode.
 

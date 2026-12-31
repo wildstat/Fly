@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 import fly
+from fly import llm_keys
 from fly.commands import COMMANDS
 
 playwright = pytest.importorskip("playwright.sync_api")
@@ -862,7 +863,7 @@ def test_llm_panel_choices(page, llm, server, password_store):
     assert page.locator("#llm-key").get_attribute("type") == "password"
     page.fill("#llm-key", "secret-key")
     press(page, "Save key", "#llm")
-    expect(page.locator("#llm-key-state")).to_contain_text("password store")
+    expect(page.locator("#llm-key-state")).to_contain_text(f"Your API key is saved in {llm_keys.PLACE}. You don't need to enter it again.")
     expect(page.locator("#llm-key")).to_have_value("")
     assert list(password_store.kept.values()) == ["secret-key"] and "secret-key" not in page.content()
     press(page, "Remove key", "#llm")
@@ -884,7 +885,7 @@ def test_llm_panel_has_chatgpt_and_grok(page, llm, password_store):
         expect(page.locator("#llm-key-state")).to_contain_text(f"{title} needs a key, and {company} charges")
         page.fill("#llm-key", f"{title}-key")
         press(page, "Save key", "#llm")
-        expect(page.locator("#llm-key-state")).to_contain_text("password store")
+        expect(page.locator("#llm-key-state")).to_contain_text(f"Your API key is saved in {llm_keys.PLACE}. You don't need to enter it again.")
         expect(page.locator("#llm-share")).to_contain_text(f"Sent to {company}")
     assert sorted(password_store.kept.values()) == ["ChatGPT-key", "Grok-key"]
 

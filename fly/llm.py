@@ -247,8 +247,9 @@ class Conversation:
 
     def describe(self):
         """Everything the window shows about the LLM. The key itself is never included."""
+        where = llm_keys.find_key(self.provider)[1]
         return {**self.settings, "state": self.state, "stopping": self.stopping and self._working.locked(),
-                "key": llm_keys.find_key(self.provider)[1], "events": copy.deepcopy(self.events),
+                "key": where, "key_note": llm_keys.key_note(self.provider, where), "events": copy.deepcopy(self.events),
                 "providers": [{"name": p.name, "title": p.title, "company": p.company, "key_page": p.key_page,
                                "key_variable": p.key_variable, "models": [vars(m) for m in p.models]} for p in PROVIDERS.values()]}
 

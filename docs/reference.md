@@ -702,7 +702,7 @@ Changing the provider, the model or what is shared starts a new conversation.
 
 Type in the key for an LLM provider. It works only in the terminal, so that keys are never written in scripts.
 
-The key is kept in the computer's password store. An empty key removes the one that was kept.
+The key is saved in Keychain on a Mac, Credential Manager on Windows, or the keyring on Linux. An empty key removes the one that was saved.
 
 | Setting | Meaning |
 | --- | --- |

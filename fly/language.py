@@ -754,7 +754,8 @@ def _set_llm(run, provider=None, model=None, share=None, ask_first=None, remembe
 def _set_llm_key(run, provider="claude"):
     """Type in the key for an LLM provider. It works only in the terminal, so that keys are never written in scripts.
 
-    The key is kept in the computer's password store. An empty key removes the one that was kept.
+    The key is saved in Keychain on a Mac, Credential Manager on Windows, or the keyring on Linux. An empty key
+    removes the one that was saved.
 
     provider: The provider that the key is for.
     """
@@ -771,8 +772,7 @@ def _set_llm_key(run, provider="claude"):
         run.write("There is no saved key now.")
         return
     where = run.llm.save_key(chosen, key)
-    run.write("Saved in this computer's password store." if where == "password store" else
-              "This computer has no password store that Fly can use, so the key will be forgotten when Fly quits.")
+    run.write(llm_keys.key_note(chosen, where))
 
 
 @_builtin("LLM")

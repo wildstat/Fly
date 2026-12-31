@@ -6,10 +6,12 @@ a file, a script or a message.
 """
 
 import os
+import sys
 
 from .errors import StatError
 
 SERVICE = "Fly LLM key"
+PLACE = {"darwin": "this Mac's Keychain", "win32": "Windows Credential Manager"}.get(sys.platform, "this computer's keyring")
 _found = {}  # provider name: (key, where it is kept), so the password store is asked only once
 
 
@@ -26,6 +28,17 @@ def find_key(provider):
         return key, where
     key = os.environ.get(provider.key_variable, "").strip()
     return (key, "environment") if key else (None, None)
+
+
+def key_note(provider, where):
+    """Where the key is, in words for the person. where is as find_key gives it."""
+    if where == "password store":
+        return f"Your API key is saved in {PLACE}. You don't need to enter it again."
+    if where == "memory":
+        return f"Fly can't use {PLACE}, so your API key is not saved. You will need to enter it again the next time you open Fly."
+    if where == "environment":
+        return f"Your API key comes from the environment variable {provider.key_variable}."
+    return ""
 
 
 def save_key(provider, key):
@@ -52,5 +65,5 @@ def remove_key(provider):
             import keyring
             keyring.delete_password(SERVICE, provider.name)
         except Exception:
-            raise StatError("The computer's password store did not let Fly remove the key. Remove it there.") from None
+            raise StatError(f"Fly was not allowed to remove the key from {PLACE}. Remove it there.") from None
     _found[provider.name] = (None, None)
