@@ -8,6 +8,9 @@ dynamic = ["version"]
 description = "Simple, consistent statistical analysis, with a window, a terminal, scripts and an API"
 readme = "README.md"
 requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Sam Gardner" }]
 dependencies = ["numpy>=1.26", "anthropic>=2.25,<3", "keyring>=25"]
 
 [project.optional-dependencies]

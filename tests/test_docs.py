@@ -1,3 +1,4 @@
+import importlib.metadata
 import re
 import runpy
 import shutil
@@ -47,3 +48,17 @@ def test_links_work():
     for page in PAGES:
         for link in re.findall(r"\]\((?!http)([^)#]+)", page.read_text(encoding="utf-8")):
             assert (page.parent / link).exists(), f"{page.name}: {link}"
+
+
+def test_license_goes_with_the_install():
+    # Run from the repository, Python also finds the build's leftover .egg-info, which holds no license files.
+    found = importlib.metadata.distributions(name="fly-stats")
+    installed = next(d for d in found if d.read_text("METADATA"))
+    assert installed.metadata["License-Expression"] == "Apache-2.0"
+    for name in ["LICENSE", "NOTICE"]:
+        assert installed.read_text(f"licenses/{name}") == (ROOT / name).read_text(encoding="utf-8")
+
+
+def test_install_steps_name_this_version():
+    page = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert set(re.findall(r"fly_stats-(.+?)-py3-none-any\.whl", page)) == {fly.__version__}

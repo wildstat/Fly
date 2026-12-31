@@ -10,20 +10,127 @@ reshaping and joining tables), GraphIt, for making graphs, one variable and two 
 
 ## Install
 
-Fly needs Python 3.10 or later. On a Mac, open Terminal in this folder and run:
+These steps download Fly, install it and open it. Follow the part for your computer. Type or paste **one line at a
+time**, press Return or Enter after each, and wait for it to finish. Several lines pasted at once can run together.
 
-```
-python3 -m venv ~/fly-environment
-~/fly-environment/bin/pip install .
-~/fly-environment/bin/fly
-```
+Fly needs Python 3.10 or later; the first steps check for it. Installing needs the internet.
 
-The last line opens the window in your web browser. Fly runs entirely on your computer. It uses the internet only
-if you ask an LLM to do something.
-On Windows, use `py` for `python3`, and `Scripts` for `bin`. NumPy, and what is needed to
-talk to an LLM and keep its key safe, are installed with it.
+### Mac
+
+1. Download `fly_stats-0.9.2-py3-none-any.whl` from [Fly's latest release](https://github.com/wildstat/Fly/releases/latest),
+   under **Assets**. Leave it in your Downloads folder and don't change its name.
+2. Open Terminal: press Command+Space, type `Terminal` and press Return.
+3. Check that you have Python:
+
+   ```
+   python3 --version
+   ```
+
+   If the number is below 3.10, or there is no Python, install it from
+   [python.org](https://www.python.org/downloads/). Then open a new Terminal window and check again.
+4. Make a folder for Fly to be installed in:
+
+   ```
+   python3 -m venv ~/fly-environment
+   ```
+
+5. Install Fly:
+
+   ```
+   ~/fly-environment/bin/python -m pip install ~/Downloads/fly_stats-0.9.2-py3-none-any.whl
+   ```
+
+6. Open Fly:
+
+   ```
+   ~/fly-environment/bin/fly
+   ```
+
+### Windows
+
+1. Download `fly_stats-0.9.2-py3-none-any.whl` from [Fly's latest release](https://github.com/wildstat/Fly/releases/latest),
+   under **Assets**. Leave it in your Downloads folder and don't change its name.
+2. Open PowerShell: press the Windows key, type `PowerShell` and press Enter. It should start in your home folder, such
+   as `C:\Users\YourName`. If it doesn't, type `cd ~` and press Enter.
+3. Check that you have Python:
+
+   ```
+   py --version
+   ```
+
+   If the number is below 3.10, or `py` is not found, install Python from
+   [python.org](https://www.python.org/downloads/). Then open a new PowerShell window and check again.
+4. Make a folder for Fly to be installed in:
+
+   ```
+   py -m venv fly-environment
+   ```
+
+5. Install Fly:
+
+   ```
+   fly-environment\Scripts\python -m pip install Downloads\fly_stats-0.9.2-py3-none-any.whl
+   ```
+
+6. Open Fly:
+
+   ```
+   fly-environment\Scripts\fly
+   ```
+
+### Linux
+
+1. Download `fly_stats-0.9.2-py3-none-any.whl` from [Fly's latest release](https://github.com/wildstat/Fly/releases/latest),
+   under **Assets**. Leave it in your Downloads folder and don't change its name.
+2. Open a terminal and check that you have Python 3.10 or later:
+
+   ```
+   python3 --version
+   ```
+
+3. On Ubuntu or Debian, install the part of Python that the next step needs:
+
+   ```
+   sudo apt install python3-venv
+   ```
+
+4. Make a folder for Fly to be installed in:
+
+   ```
+   python3 -m venv ~/fly-environment
+   ```
+
+5. Install Fly:
+
+   ```
+   ~/fly-environment/bin/python -m pip install ~/Downloads/fly_stats-0.9.2-py3-none-any.whl
+   ```
+
+6. Open Fly:
+
+   ```
+   ~/fly-environment/bin/fly
+   ```
+
+### After installing
+
+- **Open Fly:** Fly opens in your web browser, but runs on your computer. It uses the internet only if you ask an LLM to
+  do something. If the browser doesn't open, go to the address that Fly shows.
+- **Quit Fly:** press Ctrl+C in the Terminal or PowerShell window, on a Mac too.
+- **Open it again later:** do only step 6.
+- **Update Fly:** download the new file, then do step 5 with the new file's name.
+
+### If something goes wrong
+
+- **"Invalid wheel filename" or "not a supported wheel":** the file's name was changed. Browsers add something like ` (1)` when you download a file
+  twice. Delete both copies and download it again.
+- **The file is not found:** check that it is in your Downloads folder, and that the name in step 5 matches it.
+- **"requires a different Python":** `fly-environment` was made with an older Python. Delete that folder, then start again
+  from the step that checks Python.
 
 ## Use
+
+`fly` below stands for the whole command in step 6, such as `~/fly-environment/bin/fly` on a Mac.
 
 | To | Run |
 | --- | --- |
@@ -47,3 +154,10 @@ talk to an LLM and keep its key safe, are installed with it.
 
 The sample data are measurements of 344 penguins from the
 [palmerpenguins](https://github.com/allisonhorst/palmerpenguins) package, which are in the public domain (CC0).
+
+## License
+
+Copyright 2026 Sam Gardner.
+
+Fly is licensed under the [Apache License 2.0](LICENSE). You can use, change and share it, including in commercial
+products, if you keep the license and copyright notices. It comes with no warranty.

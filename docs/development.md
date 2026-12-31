@@ -131,3 +131,11 @@ python -m ruff check .
 The tests compare statistics with published R results and with Python's own `statistics` module. They make random changes to
 tables and check that the recorded script gives the same tables again. They work the window in a real browser, and they run
 the examples in these documents. GitHub runs them all on macOS, Windows and Linux.
+
+## Making a build
+
+1. Raise `__version__` in `fly/__init__.py`, and the version in the file names in the README's install steps. A test
+   checks that they match.
+2. Run `python -m build --wheel` (from the `build` package). The wheel goes in `dist`, with `LICENSE` and `NOTICE` inside.
+3. On GitHub, make a release named after the version, such as `v0.9.2`, and attach the wheel without renaming it. Copy the
+   README's install steps into its description.
