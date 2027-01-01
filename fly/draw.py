@@ -99,6 +99,21 @@ def number_ticks(low, high, most):
     return [(x, f"{x:,.{decimals}f}" if big >= 10_000 else f"{x:.{decimals}f}") for x in places]
 
 
+def log_ticks(low, high, most):
+    """Round numbers between two limits above 0, at most this many, for a log scale, as (place, text)."""
+    first, last = math.floor(math.log10(low)), math.ceil(math.log10(high))
+
+    def found(digits, step=1):
+        places = [float(f"{d}e{p}") for p in range(first, last + 1) if p % step == 0 for d in digits]
+        return [x for x in places if low * (1 - 1e-9) <= x <= high * (1 + 1e-9)]
+
+    if len(found((1, 2, 5))) < 3:  # too short a range for anything but evenly spaced numbers
+        return number_ticks(low, high, most)
+    choices = [((1, 2, 5), 1), ((1, 3), 1), *(((1,), step) for step in range(1, last - first + 2))]
+    places = next((x for x in (found(*c) for c in choices) if len(x) <= max(most, 1)), [])
+    return [(x, show_number(x)) for x in places]
+
+
 def date_ticks(low, high, most):
     """Dates between two limits, as (day, text). Dates are counted in days from 1970."""
     first, last = (np.datetime64(round(x * 86400), "s") for x in (low, high))

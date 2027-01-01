@@ -861,10 +861,10 @@ class Table:
     @command("Graphs", kind="query")
     def graph(self, x=None, y=None, overlay=None, color=None, panels_across=None, panels_down=None, separate=False,
               graph_type="auto", statistic="mean", stacked=False, bin_width="auto", title=None, x_title=None, y_title=None,
-              width=800, height=500):
+              x_min=None, x_max=None, y_min=None, y_max=None, x_scale="linear", y_scale="linear", width=800, height=500):
         """Draw a graph. In the window, this is GraphIt.
 
-        Give the graph a name to use it, such as g = t.graph("height"). Then g.save("height.svg") saves it as a
+        Give the graph a name to use it, such as g = t.graph("height"). Then g.save("height.png") saves it as a
         picture, and g.show() shows it in your web browser. Excluded rows, and rows with a missing value for x, y or
         the panels, are left out.
 
@@ -880,10 +880,19 @@ class Table:
             or "auto" for the one that suits the columns.
         statistic: What a line or bars show of a continuous column: "mean", "median", "sum", "min" or "max".
         stacked: Whether the bars of different groups stand on top of each other. Only for counts and sums.
-        bin_width: How wide the ranges of a histogram are, in days for a date, or "auto".
+        bin_width: How wide the ranges of a histogram are, in days for a date, or "auto". On a log scale it is in powers of
+            ten, so 0.1 makes ten bars from 1 to 10.
         title: The title. Left out, it names the columns. Use "" for none.
         x_title: The title of the x axis. Left out, it names the column. Use "" for none.
         y_title: The title of the y axis. Left out, it names the column. Use "" for none.
+        x_min: The smallest value that the x axis shows, as a number, or a date such as "2026-01-31". Left out, it suits the
+            data. Limits change only what is shown: lines, boxes and statistics still use every row.
+        x_max: The largest value that the x axis shows.
+        y_min: The smallest value that the y axis shows. Bars start at 0, so theirs can't be above 0.
+        y_max: The largest value that the y axis shows.
+        x_scale: "linear", or "log" for a continuous column of numbers. A log scale can't show zero and negative values, so
+            their rows are left out, and the graph says how many. Lines of fit and smooth curves are fitted to the logarithms.
+        y_scale: "linear" or "log", as for x. Bars start at 0, so the axis that gives their length can't have a log scale.
         width: The width of the picture, from 200 to 4000.
         height: The height of the picture, from 200 to 4000.
         """
@@ -892,6 +901,7 @@ class Table:
             "x": _one_or_list(x), "y": _one_or_list(y), "overlay": overlay, "color": color, "panels_across": panels_across,
             "panels_down": panels_down, "separate": bool(separate), "graph_type": graph_type,
             "statistic": statistic, "stacked": stacked, "bin_width": bin_width, "title": title, "x_title": x_title, "y_title": y_title,
+            "x_min": x_min, "x_max": x_max, "y_min": y_min, "y_max": y_max, "x_scale": x_scale, "y_scale": y_scale,
             "width": _whole(width, "The width", *SIZES), "height": _whole(height, "The height", *SIZES)})
 
     # ------------------------------------------------------------ analyses

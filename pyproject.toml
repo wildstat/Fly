@@ -11,7 +11,7 @@ requires-python = ">=3.10"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Sam Gardner" }]
-dependencies = ["numpy>=1.26", "anthropic>=2.25,<3", "openai>=3.77,<4", "keyring>=25"]
+dependencies = ["numpy>=1.26", "anthropic>=2.25,<3", "openai>=3.77,<4", "keyring>=25", "resvg_py>=0.6,<1"]
 
 [project.optional-dependencies]
 test = ["pytest", "playwright", "ruff"]
@@ -27,7 +27,7 @@ include-package-data = false
 version = { attr = "fly.__version__" }
 
 [tool.setuptools.package-data]
-fly = ["gui/*", "sample/*", "llm_instructions.md"]
+fly = ["gui/*", "sample/*", "fonts/*", "llm_instructions.md"]
 
 [tool.ruff]
 line-length = 140

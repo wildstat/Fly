@@ -5,7 +5,11 @@
 
 const PLACES = [["x", "X"], ["y", "Y"], ["overlay", "Overlay"], ["color", "Color"], ["panels_across", "Panels across"], ["panels_down", "Panels down"]];
 const EMPTY = { x: [], y: [], overlay: null, color: null, panels_across: null, panels_down: null, separate: false, graph_type: "auto", statistic: "mean",
-  stacked: false, bin_width: "auto", title: null, x_title: null, y_title: null };
+  stacked: false, bin_width: "auto", title: null, x_title: null, y_title: null,
+  x_min: null, x_max: null, y_min: null, y_max: null, x_scale: "linear", y_scale: "linear" };
+const AXES = ["x", "y"], LIMITS = [["min", "Smallest"], ["max", "Largest"]];
+/* What belongs to the columns on an axis, and starts over when they change. */
+const axisOf = (k, from = {}, of = k) => Object.fromEntries(["title", "min", "max", "scale"].map(s => [`${k}_${s}`, from[`${of}_${s}`] ?? EMPTY[`${k}_${s}`]]));
 const words = x => (x[0].toUpperCase() + x.slice(1)).replaceAll("_", " ");
 const darkMode = matchMedia("(prefers-color-scheme: dark)");
 
@@ -28,11 +32,13 @@ function openGraph(variable, settings) {
 function drawGraphIt() {
   const t = table(), g = graph();
   for (const [k] of PLACES) {   // a column may have been deleted or renamed
-    if (!list(g[k]).every(column)) g[k] = Array.isArray(g[k]) ? g[k].filter(column) : null;
+    if (list(g[k]).every(column)) continue;
+    g[k] = Array.isArray(g[k]) ? g[k].filter(column) : null;
+    if (AXES.includes(k)) Object.assign(g, axisOf(k));
   }
   drawColumns(t, g);
   drawSettings(g);
-  const path = savePath[current] ??= `${savedIn ?? state.folder}/${t.name.replace(/[/\\:]/g, "-")} graph.svg`;
+  const path = savePath[current] ??= `${savedIn ?? state.folder}/${t.name.replace(/[/\\:]/g, "-")} graph.png`;
   if (document.activeElement !== $("graph-path")) $("graph-path").value = path;
   updatePicture();
 }
@@ -65,9 +71,9 @@ function drawColumns(t, g) {
 function assign(place, name) {
   const g = graph(), other = { x: "y", y: "x" }[place];
   if (!other) return change({ [place]: g[place] === name ? null : name });
-  const changes = { bin_width: "auto", [`${place}_title`]: null };   // these belonged to the old columns
+  const changes = { bin_width: "auto", ...axisOf(place) };   // these belonged to the old columns
   changes[place] = name === null ? [] : g[place].includes(name) ? g[place].filter(x => x !== name) : [...g[place], name];
-  if (g[other].includes(name)) changes[other] = g[other].filter(x => x !== name);   // a column can't be on both axes
+  if (g[other].includes(name)) Object.assign(changes, axisOf(other), { [other]: g[other].filter(x => x !== name) });   // a column can't be on both axes
   return change(changes);
 }
 
@@ -97,6 +103,11 @@ function drawSettings(g) {
       return why ? say(why) : change({ [group]: value === "true" ? true : value === "false" ? false : value });
     });
     const title = (key, label) => h("input", { id: `graph-${key}`, "aria-label": label, placeholder: label, onchange: e => change({ [key]: e.target.value.trim() || null }) });
+    const limit = (k, [end, label]) => h("input", { id: `graph-${k}_${end}`, className: "limit", "aria-label": `${label} ${k.toUpperCase()}`, placeholder: label, onchange: async e => {
+      const box = e.target, text = box.value.trim(), dates = list(graph()[k]).some(n => column(n)?.type === "date");
+      await change({ [`${k}_${end}`]: !text ? null : dates || !Number.isFinite(Number(text)) ? text : Number(text) });
+      box.value = graph()[`${k}_${end}`] ?? "";   // what was there before, if Fly can't use this
+    } });
     const row = (label, ...parts) => h("div", { className: "row", role: "group", "aria-label": label }, h("span", { className: "label" }, label), parts.flat());
     box.append(
       row("Type of graph", pick("graph_type", "auto", "Automatic"), catalogue.graph_types.map(t => pick("graph_type", t.name, words(t.name)))),
@@ -105,8 +116,10 @@ function drawSettings(g) {
         row("Lines and bars show the", catalogue.graph_statistics.map(s => pick("statistic", s, s))),
         row("Groups of bars", pick("stacked", "false", "Side by side"), pick("stacked", "true", "Stacked")),
         row("Histogram bars", button("bins", "narrower", "Narrower", e => bins(e, -1)), button("bins", "wider", "Wider", e => bins(e, 1)), pick("bin_width", "auto", "Automatic"))),
+      h("div", { className: "rows" }, AXES.map(k => row(`${k.toUpperCase()} axis`, LIMITS.map(x => limit(k, x)),
+        pick(`${k}_scale`, "linear", "Linear"), pick(`${k}_scale`, "log", "Log")))),
       row("Titles", title("title", "Title of the graph"), title("x_title", "Title of X"), title("y_title", "Title of Y"),
-        button("whole", "swap", "Swap X and Y", () => change({ x: graph().y, y: graph().x, x_title: graph().y_title, y_title: graph().x_title })),
+        button("whole", "swap", "Swap X and Y", () => change({ x: graph().y, y: graph().x, ...axisOf("x", graph(), "y"), ...axisOf("y", graph(), "x") })),
         button("whole", "over", "Start over", () => change({ ...EMPTY }))));
   }
   const why = {
@@ -116,6 +129,7 @@ function drawSettings(g) {
     stacked: x => x === "false" || drawn && shown.stackable ? "" : "Only bars that show counts or sums can be stacked.",
     bins: () => !drawn || !shown.histogram ? "Only a histogram has bars whose width can change." : shown.bin_width ? "" :
       "Each of these histograms has a bar width of its own. Take the others off to change one.",
+    ...Object.fromEntries(AXES.map(k => [`${k}_scale`, x => x === "linear" ? "" : drawn ? shown.log_problems[k] : "Put a column on X or Y first."])),
     bin_width: () => drawn && shown.histogram ? "" : "Only a histogram has bars whose width can change.",
   };
   for (const b of box.querySelectorAll("button")) {
@@ -127,7 +141,7 @@ function drawSettings(g) {
     b.classList.toggle("now", group === "graph_type" && g.graph_type === "auto" && !!drawn && shown.graph_type.split(", ").includes(value));
     if (group !== "bins") b.setAttribute("aria-pressed", String(g[group]) === value);
   }
-  for (const k of ["title", "x_title", "y_title"]) if (document.activeElement !== $(`graph-${k}`)) $(`graph-${k}`).value = g[k] ?? "";
+  for (const k of ["title", ...AXES.flatMap(a => ["title", "min", "max"].map(s => `${a}_${s}`))]) if (document.activeElement !== $(`graph-${k}`)) $(`graph-${k}`).value = g[k] ?? "";
 }
 
 /* The next round width: 1, 2 or 5 followed by zeros. */
@@ -281,15 +295,17 @@ function inBox({ x, y, x2, y2, frame: f }) {
 
 /* The condition for part of one axis, from 0 to 1. Empty if the axis doesn't narrow the rows, and false if nothing is there. */
 function part(axis, from, to, pixels) {
-  if (axis.kind === "none" || from <= 0 && to >= 1) return "";
-  const span = axis.high - axis.low, place = share => axis.low + (axis.down ? 1 - share : share) * span;
+  if (axis.kind === "none" || axis.all_shown && from <= 0 && to >= 1) return "";
+  const span = axis.high - axis.low, along = share => axis.down ? 1 - share : share;
+  const place = share => axis.log ? axis.low * (axis.high / axis.low) ** along(share) : axis.low + along(share) * span;
   const [a, b] = [place(from), place(to)].sort((p, q) => p - q);
   if (axis.kind === "groups") {
     const inside = axis.levels.filter((_, i) => i + 0.4 >= a && i - 0.4 <= b);
     return !inside.length ? false : inside.length === axis.levels.length ? "" : inside.length === 1 ? `${axis.name} = ${inside[0]}` : `${axis.name} in {${inside.join(", ")}}`;
   }
   const places = Math.min(15, Math.max(0, 1 - Math.floor(Math.log10(span / pixels))));
-  const write = x => axis.date ? quoteText(new Date(Math.round(x * 86400) * 1000).toISOString().slice(0, 19).replace("T", " ")) : String(Number(x.toFixed(places)));
+  const digits = Math.min(15, Math.max(1, 2 - Math.floor(Math.log10(Math.log(axis.high / axis.low) / pixels))));   // as fine as a pixel, on a log scale
+  const write = x => axis.log ? String(Number(x.toPrecision(digits))) : axis.date ? quoteText(new Date(Math.round(x * 86400) * 1000).toISOString().slice(0, 19).replace("T", " ")) : String(Number(x.toFixed(places)));
   return `${axis.name} >= ${write(a)} and ${axis.name} <= ${write(b)}`;
 }
 
@@ -301,14 +317,17 @@ $("copy-graph").addEventListener("click", () => attempt(async () => {
   await navigator.clipboard.writeText($("graph-code").value);
   say("Code copied.", true);
 }));
-$("save-graph").addEventListener("click", () => saveGraph(false));
+$("save-png").addEventListener("click", () => saveGraph(".png"));
+$("save-svg").addEventListener("click", () => saveGraph(".svg"));
 
-function saveGraph(replace) {
+function saveGraph(ending, replace = false) {
   return attempt(async () => {
     if (!shown) throw new Error("Put a column on X or Y first.");
-    const path = $("graph-path").value.trim().replace(/(\.svg)?$/i, ".svg");
-    const { saved } = await api(at(table(), "save_graph"), { ...given(graph()), ...room(), path, replace });
-    if (!saved) return say(`There is already a file at ${path}.`, false, h("button", { onclick: () => saveGraph(true) }, "Replace it"));
+    const path = $("graph-path").value.trim().replace(/(\.(png|svg))?$/i, ending), dots = $("graph-dots").value.trim();
+    if (ending === ".png" && !(dots && Number.isFinite(Number(dots)))) throw new Error("The dots per inch must be a number from 50 to 1200.");
+    const fine = ending === ".png" && Number(dots) !== 300 ? { dots_per_inch: Number(dots) } : {};   // 300 is the usual number
+    const { saved } = await api(at(table(), "save_graph"), { ...given(graph()), ...room(), ...fine, path, replace });
+    if (!saved) return say(`There is already a file at ${path}.`, false, h("button", { onclick: () => saveGraph(ending, true) }, "Replace it"));
     await refresh();
     say(`Saved as ${path}`, true);
   });

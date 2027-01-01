@@ -46,7 +46,11 @@ fails can always be taken back. Undo keeps 100 steps, or fewer if they need more
 
 `graph.py` turns a table and some settings into marks, then into SVG with the tools in `draw.py`. The window shows the same
 picture that is saved, so the two can't differ. For the window only, each mark also carries the condition that selects its
-rows. `gui/graph.js` holds the buttons, and turns clicks into `select_rows`.
+rows. `png.py` turns the SVG into a PNG with `resvg_py`, which needs no browser. `fly/fonts` is there so that text is never left
+out for want of a font. `gui/graph.js` holds the buttons, and turns clicks into `select_rows`.
+
+Marks are always in the units of the data. An axis with a log scale takes logarithms only when it places them, so a line that is
+fitted to logarithms is turned back into values first.
 
 Rules for GraphIt:
 
@@ -105,7 +109,7 @@ No test talks to a real LLM. The tests use a made-up provider, and stand-ins for
 
 ## Limits
 
-- Graphs are saved only as `.svg`. Axes can't yet have their own limits or a log scale.
+- The graphs in a saved report are `.svg` pictures. Separate graphs can't be given limits for their axes.
 - An analysis has one or two columns at a time, and logistic regression two groups. There are no tests of ranks, and no test of
   whether values are normal.
 - Everything is held in memory. A table of a million rows works; tens of millions may not.

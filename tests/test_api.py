@@ -172,7 +172,10 @@ def test_graphs(api, tmp_path):
     path = tmp_path / "g.svg"
     assert api("tables/t/save_graph", {"x": "g", "path": str(path)}) == {"saved": True} and path.exists()
     assert api("tables/t/save_graph", {"x": "g", "path": str(path), "replace": False}) == {"saved": False}
-    assert "end in .svg" in api("tables/t/save_graph", {"x": "g"}, expect=400)["error"]
+    png = tmp_path / "g.png"
+    assert api("tables/t/save_graph", {"x": "x", "x_scale": "log", "x_max": 10, "path": str(png), "dots_per_inch": 96}) == {"saved": True}
+    assert png.read_bytes()[1:4] == b"PNG"
+    assert "end in .png or .svg" in api("tables/t/save_graph", {"x": "g"}, expect=400)["error"]
     assert "Choose a column" in api("tables/t/graph", {}, expect=400)["error"]
     drawn = api("tables/t/draw_graph", {"x": "x", "graph_type": "bars", "dark": True})
     assert drawn["graph_type"] == "histogram" and drawn["problems"]["bars"] and "#1f232b" in drawn["svg"]
@@ -190,7 +193,8 @@ def test_analyses(api, tmp_path):
     assert means["columns"][0] == {"name": "group", "heading": "group"} and means["rows"][0][:3] == ["a", 2, 2]
     ask = {"analysis": "one_variable_analysis", "settings": {"columns": ["x", "g"]}}
     drawn = api("tables/t/draw_report", {**ask, "dark": True})
-    assert "#1f232b" in drawn["html"] and drawn["graphs"] == [{"x": "x", "separate": False, "graph_type": "auto", "statistic": "mean", "stacked": False, "bin_width": "auto"},
+    assert "#1f232b" in drawn["html"] and drawn["graphs"] == [{"x": "x", "separate": False, "graph_type": "auto", "statistic": "mean", "stacked": False, "bin_width": "auto",
+                                                              "x_scale": "linear", "y_scale": "linear"},
                                                              {**drawn["graphs"][0], "graph_type": "box_plot"}, {**drawn["graphs"][0], "x": "g"}]
     path = tmp_path / "a.md"
     assert api("tables/t/save_report", {**ask, "path": str(path)}) == {"saved": True} and path.exists()

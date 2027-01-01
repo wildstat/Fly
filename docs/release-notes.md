@@ -3,6 +3,22 @@
 What is new in each version, newest first. Each new version needs a section here. GitHub puts that section on the
 version's release page, as described in [How Fly is built](development.md#releasing-a-version).
 
+## 0.19.0
+
+**New in 0.19.0**
+
+- **Save PNG** in GraphIt and `g.save("name.png")` in scripts save a graph as a PNG picture, with no window needed. It has 300 dots
+  per inch, which **Dots per inch** and `dots_per_inch` change. **Save SVG** saves what **Save picture** did.
+- Each axis in GraphIt can have a smallest and a largest value: `x_min`, `x_max`, `y_min` and `y_max` in scripts. They change only
+  what is shown. Lines, boxes and statistics still use every row, and the graph says how many rows are out of sight.
+- A continuous axis can have a log scale: **Log** in GraphIt, `x_scale: "log"` and `y_scale: "log"` in scripts. Rows with zero or
+  negative values can't be shown on one, and the graph says how many are left out. Lines of fit and smooth curves are fitted to the
+  logarithms, and the graph says so.
+
+**Changed since 0.13.0**
+
+- Fly now also installs `resvg_py`, which draws the PNG pictures.
+
 ## 0.13.0
 
 **New in 0.13.0**

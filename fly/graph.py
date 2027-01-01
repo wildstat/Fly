@@ -22,6 +22,7 @@ from . import formula as fx
 from . import values as v
 from .commands import Command
 from .errors import StatError, choose
+from .png import USUAL_DOTS, png
 
 GRAPH_TYPES = {
     "points": "One point for each row",
@@ -35,10 +36,23 @@ GRAPH_TYPES = {
 }
 STATISTICS = ("mean", "median", "sum", "min", "max")
 SIZES = (200, 4000)
+SCALES = ("linear", "log")
+LIMITS = ("x_min", "x_max", "y_min", "y_max")
 MOST_GROUPS, MOST_PANELS = 200, 12
 MOST_OVERLAYS, MOST_TOGETHER, MOST_SEPARATE = 100, 8, 36  # groups of overlay, pairs of columns in one graph, separate graphs
 FILLED = ("bars", "histogram", "box_plot")  # types drawn with rectangles, which have no shape or dashes to tell them apart
 MOST_POINTS_TO_FIND = 50_000
+BARS_NEED_0 = "Bars start at 0, so the limits of the {} axis must leave room for it."
+STILL_USED = {  # what is worked out from rows that the limits leave out of sight
+    "line_of_fit": " The line is still fitted to them.",
+    "smooth_curve": " The curve is still fitted to them.",
+    "box_plot": " The boxes still count them.",
+}
+LEFT_OUT = {  # what is worked out without the rows that a log scale can't show
+    "line_of_fit": " The line is fitted without them.",
+    "smooth_curve": " The curve is fitted without them.",
+    "box_plot": " The boxes are worked out without them.",
+}
 
 
 def day_numbers(data):
@@ -78,20 +92,26 @@ class Graph:
         """The line of Fly code that makes this graph."""
         return self.origin
 
-    def save(self, path):
+    def save(self, path, dots_per_inch=None):
         """Save the graph as a picture, replacing any file already there.
 
-        path: Where to save. The name must end in .svg, a format that stays sharp at any size and that web
-            browsers and most word processors can show.
+        path: Where to save. The name must end in .png, which nearly every program can show, or in .svg, which stays
+            sharp at any size and which web browsers and most word processors can show.
+        dots_per_inch: How finely a .png picture is drawn, from 50 to 1200. Left out, it is 300, which suits print. An inch
+            is 96 of the graph's width, so a graph 800 wide then has 2,500 dots across. A .svg picture has no dots.
         """
-        if not isinstance(path, (str, Path)) or not str(path).lower().endswith(".svg"):
-            raise StatError("Graphs are saved as .svg pictures, so the file name must end in .svg.")
-        picture = self.svg()
+        ending = str(path).lower()[-4:] if isinstance(path, (str, Path)) else ""
+        if ending not in (".png", ".svg"):
+            raise StatError("Graphs are saved as .png or .svg pictures, so the file name must end in .png or .svg.")
+        if ending == ".svg" and dots_per_inch is not None:
+            raise StatError("A .svg picture has no dots, so leave dots_per_inch out, or save a .png.")
+        picture = self.svg().encode("utf-8") if ending == ".svg" else self.png(USUAL_DOTS if dots_per_inch is None else dots_per_inch)
         try:
-            Path(path).expanduser().write_text(picture, encoding="utf-8")
+            Path(path).expanduser().write_bytes(picture)
         except OSError as e:
             raise StatError(f'Can\'t save "{path}": {e.strerror}.') from None
-        self.table._record(f"{self.origin}.save({fx.quote_text(str(path))})")
+        dots = "" if dots_per_inch is None else f", dots_per_inch: {v.show(dots_per_inch)}"
+        self.table._record(f"{self.origin}.save({fx.quote_text(str(path))}{dots})")
         return self
 
     def show(self):
@@ -104,6 +124,10 @@ class Graph:
     def svg(self):
         """The picture, as SVG text."""
         return Drawing(self).picture()
+
+    def png(self, dots_per_inch=USUAL_DOTS):
+        """The picture, as the bytes of a PNG file."""
+        return png(self.svg(), self.settings["width"], self.settings["height"], dots_per_inch)
 
     def describe(self):
         """The picture and the facts about it, for other programs."""
@@ -158,7 +182,7 @@ class Side:
     """What one axis shows. Places are numbers: the value itself, days for a date, or 0, 1, 2... for groups."""
 
     def __init__(self, axis, columns):
-        self.columns = columns
+        self.axis, self.columns = axis, columns
         self.name = ", ".join(c.name for c in columns)
         kinds = {"groups" if c.measure != "continuous" else "date" if c.type == "date" else "amount" for c in columns}
         if len(columns) > 1 and (len(kinds) > 1 or "groups" in kinds):
@@ -173,6 +197,84 @@ class Side:
         self.whole = False  # every value is a whole number
         self.zero = False  # bars stand on 0, so there is no gap beside it
         self.title, self.ticks = "", []
+        self.log = False
+        self.limits = (None, None)  # the smallest and largest value to show, where they were given
+
+    def limit(self, low, high, scale):
+        """Take the limits and the scale that were asked for."""
+        axis = self.axis
+        choose(scale, SCALES, "scale for an axis")
+        if scale == "log" and self.kind != "amount":
+            what = {"empty": "nothing", "date": "dates", "groups": "groups"}[self.kind]
+            raise StatError(f"A log scale needs a continuous column of numbers, and the {axis} axis has {what}. Make it linear.")
+        self.log = scale == "log"
+        if low is None and high is None:
+            return
+        if self.kind == "groups":
+            raise StatError(f"Limits need a continuous column, and the {axis} axis has groups. Take its limits away.")
+        found = []
+        for name, value in ((f"{axis}_min", low), (f"{axis}_max", high)):
+            if value is not None and self.date:
+                try:
+                    value = float(day_numbers(np.array([v.to_stored(value, "date")]))[0])
+                except StatError as e:
+                    raise StatError(f"{name}: {e}") from None
+                if math.isnan(value):
+                    value = None
+            elif value is not None:
+                if isinstance(value, (bool, str)) or not isinstance(value, (int, float, np.number)) or not math.isfinite(value):
+                    raise StatError(f"{name} must be a number, such as 10 or 2.5.")
+                value = float(value)
+                if self.log and value <= 0:
+                    raise StatError(f"{name} must be above 0, because a log scale can't show zero and negative values.")
+            found.append(value)
+        low, high = self.limits = tuple(found)
+        if low is not None and high is not None and low >= high:
+            raise StatError(f"{axis}_min must be below {axis}_max.")
+        if self.kind == "empty" and not self.holds_0:  # only the count of bars can be there
+            raise StatError(BARS_NEED_0.format(axis))
+
+    @property
+    def holds_0(self):
+        """Whether the limits leave room for 0, where bars start."""
+        low, high = self.limits
+        return (low is None or low <= 0) and (high is None or high > 0)
+
+    @property
+    def limited(self):
+        return self.limits != (None, None)
+
+    def units(self, places):
+        """Places as they are spaced on the axis: their logarithms on a log scale."""
+        return np.log10(places) if self.log else np.asarray(places)
+
+    def values(self, units):
+        """The places that some units stand for."""
+        return 10.0 ** np.asarray(units) if self.log else units
+
+    def within_limits(self, places):
+        return (places >= self.low) & (places <= self.high) if self.limited else np.ones(len(places), bool)
+
+    def finish(self):
+        """Settle where the axis starts and ends, once everything on it is known. Returns whether limits cut something off."""
+        reached = self.low, self.high
+        if not self.measured:
+            return False
+        if not math.isfinite(self.low):
+            raise StatError(f"Nothing is above 0 on the {self.axis} axis, so it can't have a log scale.")
+        low, high = (float(x) for x in self.units(reached))
+        if low == high:
+            low, high = (low - 0.5, high + 0.5) if self.kind != "count" else (0, 1)
+        gap = (high - low) * 0.04
+        self.low = float(self.values(low if self.zero and low == 0 else low - gap))
+        self.high = float(self.values(high if self.zero and high == 0 else high + gap))
+        smallest, largest = self.limits
+        self.low = self.low if smallest is None else smallest
+        self.high = self.high if largest is None else largest
+        if self.low >= self.high:
+            given, where, at = ("min", "below", self.low) if self.limits[1] is None else ("max", "above", self.high)
+            raise StatError(f"{self.axis}_{given} is {self.text(at)}, and everything on the {self.axis} axis is {where} that.")
+        return self.limited and (reached[0] < self.low or reached[1] > self.high)
 
     @property
     def measured(self):
@@ -210,6 +312,8 @@ class Plot:
         self.added = None
         s = settings
         self.x, self.y = Side("x", x), Side("y", y)
+        self.x.limit(s["x_min"], s["x_max"], s["x_scale"])
+        self.y.limit(s["y_min"], s["y_max"], s["y_scale"])
         self.pairs = [(a, b) for b in y or [None] for a in x or [None]]
         if len(self.pairs) > MOST_TOGETHER:
             raise StatError(
@@ -227,6 +331,9 @@ class Plot:
         if self.problems[self.type]:
             raise StatError(self.problems[self.type])
         choose(s["statistic"], STATISTICS, "statistic for a graph")
+        for side in (self.x, self.y):
+            if side.kind == "empty" and side.limited and self.type not in ("bars", "histogram"):
+                raise StatError(f"The {side.axis} axis has nothing on it, so it has no limits. Take its limits away.")
         self.counting = self.type == "histogram" or self.type == "bars" and "empty" in (self.x.kind, self.y.kind)
         self.stackable = self.type == "bars" and (self.counting or s["statistic"] == "sum")
         if s["stacked"] and self.type == "bars" and not self.stackable:
@@ -253,6 +360,12 @@ class Plot:
             out["line"] = "A line needs a column for x and a continuous column of numbers for y."
         if kinds.count("groups") != 1 or "date" in kinds:
             out["bars"] = "Bars need one column of groups, and nothing or a continuous column of numbers for the other axis."
+        else:
+            tall = x if y.kind == "groups" else y
+            if tall.log:
+                out["bars"] = f"Bars start at 0, which a log scale can't show. Choose a linear scale for the {tall.axis} axis."
+            elif not tall.holds_0:
+                out["bars"] = BARS_NEED_0.format(tall.axis)
         if kinds.count("amount") != 1 or "date" in kinds:
             out["box_plot"] = "A box plot needs one continuous column of numbers, and nothing or a column of groups for the other axis."
         if "empty" not in kinds or "groups" in kinds:
@@ -266,6 +379,14 @@ class Plot:
         elif self.overlay is not None:
             out["heatmap"] = "A heatmap can't show groups on top of each other, so take the overlay column away, or use it for panels."
         return out
+
+    def log_problem(self, side):
+        """Why an axis can't have a log scale. Empty if it can."""
+        if side.kind != "amount":
+            return f"A log scale needs a continuous column of numbers on the {side.axis} axis."
+        if self.type == "bars":
+            return "Bars start at 0, which a log scale can't show."
+        return ""
 
     def _suited(self):
         kinds = {self.x.kind, self.y.kind}
@@ -293,11 +414,15 @@ class Plot:
             if left_out:
                 lead = f"{self._pair_name(i)}: " if len(self.pairs) > 1 else ""
                 self.notes.append(f"{lead}{left_out:,} row{' is' if left_out == 1 else 's are'} left out because of a missing value.")
+            keep = self._above_0(columns, keep, f"{self._pair_name(i)}: " if len(self.pairs) > 1 else "")
             rows.append(keep)
             pair.append(np.full(len(keep), i))
         self.rows, self.pair = np.concatenate(rows), np.concatenate(pair)
         if not len(self.rows):
-            raise StatError("There are no rows to draw. Every row is excluded or has a missing value.")
+            why = "is excluded or has a missing value"
+            if self.x.log or self.y.log:
+                why = "is excluded, has a missing value, or is zero or negative, which a log scale can't show"
+            raise StatError(f"There are no rows to draw. Every row {why}.")
         for which, side in enumerate((self.x, self.y)):
             self._place(side, which)
         self.picked = self.table._state.selected[self.rows] if self.selection else np.zeros(len(self.rows), bool)
@@ -308,6 +433,21 @@ class Plot:
         for row, down, below in self._panel_groups(self.down, "panels_down"):
             for col, across, beside in self._panel_groups(self.across, "panels_across"):
                 self.panels.append({"row": row, "col": col, "hit": down & across, "rows": both(beside, below), "marks": []})
+
+    def _above_0(self, columns, keep, lead):
+        """The rows that a log scale can show, with a note about the others. The values that a line averages all count."""
+        sides = [(c, side) for c, side in zip(columns, (self.x, self.y)) if side.log and not (self.type == "line" and side is self.y)]
+        low = {c.name: c.data[keep] <= 0 for c, _ in sides}
+        names = [name for name, hit in low.items() if hit.any()]
+        if not names:
+            return keep
+        out = np.any(list(low.values()), axis=0)
+        n = int(out.sum())
+        self.notes.append(
+            f"{lead}{n:,} row{' is' if n == 1 else 's are'} left out because {' or '.join(names)} is zero or negative, "
+            f"which a log scale can't show.{LEFT_OUT.get(self.type, '')}"
+        )
+        return keep[~out]
 
     def _pair_name(self, i):
         """What tells one pair of columns from the others: the column that differs, or both."""
@@ -536,16 +676,16 @@ class Plot:
             shown = "gray" if self.type in FILLED else "black or white"
             advice = f' Put "{self.color.name}" on overlay as well to split it.' if self.overlay is None else ""
             self.notes.append(f"A {what} whose rows have different colors is {shown}.{advice}")
-        for side in (self.x, self.y):
-            if side.kind in ("amount", "date", "count"):
-                if side.high == side.low:
-                    side.low, side.high = (side.low - 0.5, side.high + 0.5) if side.kind != "count" else (0, 1)
-                gap = (side.high - side.low) * 0.04
-                at_zero = side.zero and self.type in ("bars", "histogram")
-                side.low, side.high = (
-                    side.low if at_zero and side.low == 0 else side.low - gap,
-                    side.high if at_zero and side.high == 0 else side.high + gap,
-                )
+        cut = [side for side in (self.x, self.y) if side.finish()]
+        beyond = np.zeros(len(self.rows), bool)
+        for side in cut:
+            if self.type in ("bars", "line", "histogram") and side is self.tall:  # it shows what was worked out from the rows
+                self.notes.append(f"The limits of the {side.axis} axis cut off part of the {'line' if self.type == 'line' else 'bars'}.")
+            else:
+                beyond |= ~side.within_limits(side.places)
+        if n := len(np.unique(self.rows[beyond])):
+            lead = f"{n:,} row{' is' if n == 1 else 's are'} outside the limits of the axes, and not shown."
+            self.notes.append(lead + STILL_USED.get(self.type, ""))
 
     def _rectangle(self, panel, base, tall, fill, **more):
         """A bar, given its reach along the axis it stands on and the axis it measures."""
@@ -608,9 +748,11 @@ class Plot:
 
     def _build_line_of_fit(self):
         self._build_points()
+        self._say_if_logs("line")
         for p in self.panels:
             for group, hit, color, colored, rows in self._lines(p):
                 x, y = self.x.places[hit], self.y.places[hit]
+                x, y = self.x.units(x), self.y.units(y)
                 fit, label = stats.line_of_fit(x, y), ", ".join(self._where(p, group | {"pair_label": ""}))
                 x_name, y_name = self._name(self.x, group), self._name(self.y, group)
                 lead = f"{label}: " if label else ""
@@ -619,18 +761,21 @@ class Plot:
                     continue
                 at = np.linspace(x.min(), x.max(), 60)
                 line = fit["intercept"] + fit["slope"] * at
+                places, ends = self.x.values(at), self.y.values(line)
                 if fit["band"] is not None:
                     half = fit["band"](at)
-                    self._reach(self.y, line - half, line + half)
+                    low, high = self.y.values(line - half), self.y.values(line + half)
+                    self._reach(self.y, low, high)
                     p["marks"].append(
                         {
                             "shape": "area",
-                            "x": np.concatenate([at, at[::-1]]),
-                            "y": np.concatenate([line - half, (line + half)[::-1]]),
+                            "x": np.concatenate([places, places[::-1]]),
+                            "y": np.concatenate([low, high[::-1]]),
                             "fill": color,
                         }
                     )
                 number = draw.show_number
+                x_name, y_name = (f"log10({n})" if side.log else n for n, side in ((x_name, self.x), (y_name, self.y)))
                 if self.x.date:
                     said = f"{y_name} changes by {number(fit['slope'])} for each day of {x_name}"
                 else:
@@ -641,8 +786,8 @@ class Plot:
                 p["marks"].append(
                     {
                         "shape": "line",
-                        "x": at[[0, -1]],
-                        "y": line[[0, -1]],
+                        "x": places[[0, -1]],
+                        "y": ends[[0, -1]],
                         "stroke": color,
                         "dash": group["dash"],
                         "tip": "\n".join([self.details[-1], *colored]),
@@ -650,8 +795,15 @@ class Plot:
                     }
                 )
 
+    def _say_if_logs(self, what):
+        """A note that a line or curve is fitted to logarithms, if it is."""
+        names = [c.name for side in (self.y, self.x) if side.log for c in side.columns]
+        if names:
+            self.notes.append(f"The {what} is fitted to the logarithms of {' and '.join(names)}, because of the log scale.")
+
     def _build_smooth_curve(self):
         self._build_points()
+        self._say_if_logs("curve")
         for p in self.panels:
             for group, hit, color, colored, rows in self._lines(p):
                 x, y, x_name = self.x.places[hit], self.y.places[hit], self._name(self.x, group)
@@ -661,8 +813,10 @@ class Plot:
                         f"{label + ': ' if label else ''}no curve, because it needs two rows with different values of {x_name}."
                     )
                     continue
+                x, y = self.x.units(x), self.y.units(y)
                 at = np.linspace(x.min(), x.max(), 100)
-                curve = stats.smooth_curve(x, y, at)
+                curve = self.y.values(stats.smooth_curve(x, y, at))
+                at = self.x.values(at)
                 self._reach(self.y, curve)
                 p["marks"].append(
                     {
@@ -686,10 +840,17 @@ class Plot:
 
     def _build_line(self):
         self.y.title = f"{self.settings['statistic']} of {self.y.heading}"
+        dropped = 0
         for p in self.panels:
             for group, hit, color, colored, rows in self._lines(p):
                 at, codes = np.unique(self.x.places[hit], return_inverse=True)
-                values = self._statistic(codes, len(at), self.y, hit)
+                values, counts = self._statistic(codes, len(at), self.y, hit), np.bincount(codes)
+                if self.y.log and (values <= 0).any():
+                    shown = values > 0
+                    dropped += int((~shown).sum())
+                    at, values, counts = at[shown], values[shown], counts[shown]
+                    if not len(at):
+                        continue
                 if self.x.measured:
                     self._reach(self.x, at)
                 self._reach(self.y, values)
@@ -707,7 +868,7 @@ class Plot:
                         }
                     )
                 if len(at) <= 60:
-                    for a, value, count in zip(at, values, np.bincount(codes)):
+                    for a, value, count in zip(at, values, counts):
                         spot = self.x.text(a) if self.x.measured else self.x.texts[int(a)]
                         shown = spot if self.x.measured else self.x.levels[int(a)]
                         shown = fx.quote_text(shown) if self.x.date and self.x.measured else v.show(float(a)) if self.x.measured else shown
@@ -729,6 +890,10 @@ class Plot:
                                 ),
                             }
                         )
+
+        if dropped:
+            what = f"{self.settings['statistic']}{' is' if dropped == 1 else 's are'}"
+            self.notes.append(f"{dropped:,} {what} left out because of being zero or negative, which a log scale can't show.")
 
     def _build_bars(self):
         base, tall = self.base, self.tall
@@ -775,8 +940,8 @@ class Plot:
                         )
 
     def _bins(self, side, width="auto", most=60):
-        """Ranges of equal width with round edges, and the range each row falls in."""
-        x = side.places
+        """Ranges of equal width with round edges, and the range each row falls in. On a log scale the width is in powers of ten."""
+        x = side.units(side.places)
         low, high = float(x.min()), float(x.max())
         if width == "auto":
             q1, q3 = np.quantile(x, [0.25, 0.75])
@@ -785,14 +950,16 @@ class Plot:
             days = (1 / 24, 0.25, 1, 7, 14, 28, 91, 182, 364)
             width = next((d for d in days if d >= rough * 0.99), None) if side.date else None
             width = width or draw.round_step(rough / 1.4)
-            if not side.date and side.kind == "amount" and width < 1 and np.all(x == np.floor(x)):
+            if not side.date and not side.log and side.kind == "amount" and width < 1 and np.all(x == np.floor(x)):
                 width = 1.0
         if (high - low) / width > 1000:
             raise StatError(f"A bin width of {draw.show_number(width)} would make more than 1,000 bars. Choose a larger one.")
         first = math.floor(low / width + 1e-9)
         places = max(0, 9 - math.floor(math.log10(width)))
         edges = np.array([round(i * width, places) + 0.0 for i in range(first - 1, math.floor(high / width + 1e-9) + 3)])
-        spot = np.searchsorted(edges, x, side="right") - 1
+        if side.log:
+            edges = np.array([float(f"{e:.9e}") for e in side.values(edges)])
+        spot = np.searchsorted(edges, side.places, side="right") - 1
         start, end = spot.min(), spot.max()
         return width, edges[start : end + 2], spot - start
 
@@ -927,6 +1094,9 @@ class Plot:
         given = self.settings[setting]
         return usual if given is None else str(given)
 
+    def _axis_title(self, side):
+        return self._title(f"{side.axis}_title", (side.title or side.heading) + (" (log scale)" if side.log else ""))
+
     def prepare(self):
         """Turn the data into marks. Also finds the notes and details."""
         self.notes, self.details = [], []
@@ -943,7 +1113,7 @@ class Plot:
         whole: The title for the whole graph. Empty for none.
         """
         out, c, x, y = [], self.colors, self.x, self.y
-        x_title, y_title = self._title("x_title", x.title or x.heading), self._title("y_title", y.title or y.heading)
+        x_title, y_title = self._axis_title(x), self._axis_title(y)
         rows, cols = len(self.panel_texts["panels_down"]), len(self.panel_texts["panels_across"])
 
         legend, legend_wide = lay_out(sections, height - 24 - (24 if whole else 0))
@@ -1018,18 +1188,22 @@ class Plot:
             return list(enumerate(side.texts))
         if side.date:
             return draw.date_ticks(side.low, side.high, most)
-        found = draw.number_ticks(side.low, side.high, most)
+        found = (draw.log_ticks if side.log else draw.number_ticks)(side.low, side.high, most)
         return [t for t in found if t[0] == int(t[0])] if side.kind == "count" or side.whole else found
 
     def _frame(self, out, p, a, b, wide, tall, x_shown, y_shown, x_ticks, y_ticks, slant, band, y_room):
         x, y, c = self.x, self.y, self.colors
         flip = y.kind == "groups"  # the first group goes at the top
 
+        def share_of(side, place):
+            low, high = side.units(side.low), side.units(side.high)
+            return (side.units(place) - low) / (high - low)
+
         def across(place):
-            return a + (np.asarray(place) - x.low) / (x.high - x.low) * wide
+            return a + share_of(x, place) * wide
 
         def upward(place):
-            share = (np.asarray(place) - y.low) / (y.high - y.low)
+            share = share_of(y, place)
             return b + (share if flip else 1 - share) * tall
 
         if x.measured:
@@ -1040,16 +1214,25 @@ class Plot:
             p["marks"], key=lambda m: (m["shape"] != "area", m["shape"] == "line" and not self.type == "box_plot", m["shape"] == "dot")
         )
         inside, points, words = [], [], []
+        # its place is in its name, because graphs on the same page share their names
+        name = f"panel-{self.number}-{len(self.frames)}-" + "-".join(f"{t:.1f}" for t in (a, b, wide, tall)).replace(".", "_")
+        # points may hang over the edges, but at a limit everything else stops exactly
+        limited = x.limited or y.limited
+        edge = f"url(#{name}-limits)" if limited else None
         for px, py, at in p.get("points", []):
+            shown = x.within_limits(px) & y.within_limits(py)
+            px, py, at = px[shown], py[shown], at[shown]
             points += self._points(across(px), upward(py), at)
             self.spots.append((across(px), upward(py), self.rows[at] + 1))
         under = [m for m in marks if m["shape"] == "rectangle"]
         for m in under:
-            inside += self._bar(m, across, upward)
+            bar = self._bar(m, across, upward)
+            inside += [draw.tag("g", "".join(bar), clip_path=edge)] if limited else bar
         inside += points
         for m in marks:
             if m["shape"] == "area":
-                inside.append(draw.tag("path", d=draw.path(across(m["x"]), upward(m["y"]), True), fill=m["fill"], fill_opacity=0.15))
+                d = draw.path(across(m["x"]), upward(m["y"]), True)
+                inside.append(draw.tag("path", d=d, fill=m["fill"], fill_opacity=0.15, clip_path=edge))
             elif m["shape"] == "line":
                 d = draw.path(across(m["x"]), upward(m["y"]))
                 box = self.type == "box_plot"
@@ -1063,17 +1246,17 @@ class Plot:
                         stroke_linejoin="round",
                         stroke_linecap="butt" if box or m.get("dash") else "round",
                         stroke_dasharray=draw.DASHES[m.get("dash", 0)],
+                        clip_path=edge,
                     )
                 )
                 if m.get("text"):
                     top = int(np.argmax(m["y"]))
-                    edge = {"stroke": c["surface"], "stroke_width": 3, "paint_order": "stroke"}
-                    words.append(draw.write(across(m["x"][top]), upward(m["y"][top]) + 3, m["text"], 10, m["stroke"], bold=True, **edge))
+                    around = {"stroke": c["surface"], "stroke_width": 3, "paint_order": "stroke"}
+                    words.append(draw.write(across(m["x"][top]), upward(m["y"][top]) + 3, m["text"], 10, m["stroke"], bold=True, **around))
                 if self.selection and m.get("tip"):
-                    inside.append(
-                        draw.tag("path", d=d, fill="none", stroke="transparent", stroke_width=14, data_tip=m["tip"], data_rows=m["rows"])
-                    )
-            elif m["shape"] == "dot":
+                    more = {"data_tip": m["tip"], "data_rows": m["rows"], "clip_path": edge}
+                    inside.append(draw.tag("path", d=d, fill="none", stroke="transparent", stroke_width=14, **more))
+            elif m["shape"] == "dot" and (not limited or x.low <= m["x"] <= x.high and y.low <= m["y"] <= y.high):
                 inside.append(
                     draw.tag(
                         "path",
@@ -1084,16 +1267,16 @@ class Plot:
                         **self._live(m),
                     )
                 )
-        # its place is in its name, because graphs on the same page share their names
-        name = f"panel-{self.number}-{len(self.frames)}-" + "-".join(f"{t:.1f}" for t in (a, b, wide, tall)).replace(".", "_")
         out.append(draw.tag("defs", draw.tag("clipPath", draw.tag("rect", x=a - 5, y=b - 5, width=wide + 10, height=tall + 10), id=name)))
+        if limited:
+            out.append(draw.tag("defs", draw.tag("clipPath", draw.tag("rect", x=a, y=b, width=wide, height=tall), id=f"{name}-limits")))
         out.append(draw.tag("g", "".join(inside + words), clip_path=f"url(#{name})"))
         out.append(draw.tag("path", d=f"M{a:.1f} {b:.1f}v{tall:.1f}h{wide:.1f}", fill="none", stroke=c["axis"]))
 
         last = -math.inf
         for t, label in x_shown:
             at = float(across(t))
-            if at - last < (13 if slant else 0):
+            if at - last < (13 if slant else draw.text_width(label) + 4 if x.log else 0):
                 continue
             last = at
             if slant:
@@ -1259,6 +1442,8 @@ class Plot:
                     "high": side.high,
                     "levels": side.levels,
                     "date": side.date,
+                    "log": side.log,
+                    "all_shown": not side.log and not side.limited,  # so a box over all of it holds every row
                     "down": key == "y" and side.kind != "groups",
                 }
             found.append(pair)
@@ -1299,6 +1484,8 @@ class Drawing:
             )
             if len(pairs) > MOST_SEPARATE:
                 raise StatError(f"There can be {MOST_SEPARATE} separate graphs, and these columns make {len(pairs)}. Choose fewer.")
+        if len(pairs) > 1 and any(s[k] is not None for k in LIMITS):
+            raise StatError("Separate graphs each choose the limits of their own axes. Take the limits away, or draw one graph.")
         self.across = len(x) if x and y else 0  # graphs in a row: one for each x column, or as many as look well
         self.plots = [Plot(table, s, a, b, selection, dark, i) for i, (a, b) in enumerate(pairs)]
         self.plots[0].added, self.side = graph.added, graph.side
@@ -1427,6 +1614,7 @@ class Drawing:
             "svg": svg,
             "graph_type": self.type,
             "problems": {t: next((p.problems[t] for p in plots if p.problems[t]), "") for t in GRAPH_TYPES},
+            "log_problems": {k: next((why for p in plots if (why := p.log_problem(getattr(p, k)))), "") for k in ("x", "y")},
             "notes": self.notes,
             "details": self.details,
             "spots": spots,

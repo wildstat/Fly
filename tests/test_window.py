@@ -800,21 +800,77 @@ def test_selecting_bars_and_the_legend(page, graphit):
 
 
 def test_saving_a_graph(page, graphit, tmp_path):
-    path = tmp_path / "mass.svg"
+    path, png = tmp_path / "mass.svg", tmp_path / "mass.png"
     put(page, "Y", "body_mass_g")
     code(page, 'penguins.graph(y: "body_mass_g")')
     page.locator("#graph-path").fill(str(path)[:-4])
-    press(page, "Save picture")
+    press(page, "Save PNG")
+    expect(page.locator("#message")).to_contain_text("mass.png")
+    usual = int.from_bytes(png.read_bytes()[16:20], "big")
+    assert usual == pytest.approx(page.evaluate("room().width") * 300 / 96, abs=1)
+    page.locator("#graph-dots").fill("150")
+    press(page, "Save PNG")
+    press(page, "Replace it")
+    logged(page, "dots_per_inch: 150")
+    assert int.from_bytes(png.read_bytes()[16:20], "big") == pytest.approx(usual / 2, abs=1)
+    page.locator("#graph-dots").fill("many")
+    press(page, "Save PNG")
+    expect(page.locator("#message")).to_contain_text("from 50 to 1200")
+    press(page, "Save SVG")
     expect(page.locator("#message")).to_contain_text("Saved as")
     assert path.read_text(encoding="utf-8").startswith("<svg")
     logged(page, 'penguins.graph(y: "body_mass_g", width: ')
     path.write_text("old")
-    press(page, "Save picture")
+    press(page, "Save SVG")
     expect(page.locator("#message")).to_contain_text("already a file")
     assert path.read_text() == "old"
     press(page, "Replace it")
     expect(page.locator("#message")).to_contain_text("Saved as")
     assert path.read_text(encoding="utf-8").startswith("<svg")
+
+
+def limit(page, name, text):
+    page.get_by_label(name, exact=True).fill(text)
+    page.keyboard.press("Enter")
+
+
+def test_limits_and_log_scales(page, graphit):
+    put(page, "X", "bill_length_mm")
+    put(page, "Y", "body_mass_g")
+    limit(page, "Smallest X", "40")
+    code(page, 'penguins.graph("bill_length_mm", y: "body_mass_g", x_min: 40)')
+    expect(page.locator("#graph-facts")).to_contain_text("outside the limits")
+    limit(page, "Largest X", "forty")  # not a number, so what was there comes back
+    expect(page.locator("#message")).to_contain_text("x_max must be a number")
+    expect(page.get_by_label("Largest X")).to_have_value("")
+    x_axis, y_axis = page.get_by_role("group", name="X axis"), page.get_by_role("group", name="Y axis")
+    y_axis.get_by_role("button", name="Log").click()
+    code(page, 'penguins.graph("bill_length_mm", y: "body_mass_g", x_min: 40, y_scale: "log")')
+    expect(page.locator("#graph-picture")).to_contain_text("body_mass_g (log scale)")
+    # a box over the whole graph selects only the rows that are shown
+    page.mouse.move(*in_panel(page, -.01, .01))
+    page.mouse.move(*in_panel(page, .001, .001))
+    page.mouse.down()
+    page.mouse.move(*in_panel(page, 1.1, 1.1), steps=3)
+    page.mouse.up()
+    logged(page, "penguins.select_rows(bill_length_mm >= ")
+    assert graphit.selected_rows == [i + 1 for i, hit in enumerate(graphit.find_rows("bill_length_mm >= 40")) if hit]
+    # and a box over the top half takes the rows above the middle of the log scale
+    page.mouse.move(*in_panel(page, .001, .001))
+    page.mouse.down()
+    page.mouse.move(*in_panel(page, .999, .5), steps=3)
+    page.mouse.up()
+    low, high = page.evaluate("(({low, high}) => [low, high])(shown.frames[0].pairs[0].y)")
+    until(page, f"state.tables[0].selected === {sum(graphit.find_rows(f'bill_length_mm >= 40 and body_mass_g >= {(low * high) ** .5}'))}")
+    press(page, "Swap X and Y", "#graph-settings")
+    code(page, 'penguins.graph("body_mass_g", y: "bill_length_mm", y_min: 40, x_scale: "log")')
+    put(page, "X", "nothing")  # these belonged to the columns that were there
+    code(page, 'penguins.graph(y: "bill_length_mm", y_min: 40)')
+    put(page, "X", "species")
+    x_axis.get_by_role("button", name="Log").click()
+    expect(page.locator("#message")).to_contain_text("A log scale needs a continuous column")
+    press(page, "Start over", "#graph-settings")
+    expect(page.get_by_label("Smallest Y")).to_have_value("")
 
 
 def test_a_graph_from_a_command_opens_in_graphit(page, penguins):

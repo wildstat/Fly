@@ -1,5 +1,7 @@
 import re
+import struct
 import xml.etree.ElementTree as ET
+import zlib
 
 import numpy as np
 import pytest
@@ -379,7 +381,8 @@ def test_in_a_script(tmp_path, monkeypatch):
     assert (tmp_path / "g.svg").exists()
 
 
-@pytest.mark.parametrize("script, message", [("g.svae(\"x\")", 'Did you mean "save"'), ('g.save("g.png")', "end in .svg"), ("g.save()", "path"), ("g + 1", "a graph"),
+@pytest.mark.parametrize("script, message", [("g.svae(\"x\")", 'Did you mean "save"'), ('g.save("g.jpg")', "end in .png or .svg"), ('g.save("g.svg", dots_per_inch: 300)', "has no dots"),
+                                             ('g.save("g.png", dots_per_inch: 5)', "from 50 to 1200"), ("g.save()", "path"), ("g + 1", "a graph"),
                                              ("g.name", "a graph"), ('g.save("/no/such/folder/g.svg")', "Can't save"), ("t.graph(formula(x))", "can't be a formula")])
 def test_mistakes_in_scripts(script, message):
     with pytest.raises(fly.StatError, match=message):
@@ -402,3 +405,174 @@ def test_several_columns_in_a_script():
     shown = []
     Interpreter(write=shown.append).run('t = table("t", {"a": {1, 2}, "b": {3, 4}, "g": {"p", "q"}})\nprint(t.graph({"a", "b"}, overlay: "g"))')
     assert shown[0].startswith("Graph of t: histogram, x a and b, overlay g")
+
+
+# ---------------------------------------------------------------- limits and log scales
+
+@pytest.fixture
+def powers():
+    """y = 2 * x ** 1.5 exactly, for x above 0, and two rows that a log scale can't show."""
+    x = [1, 3, 10, 30, 100, 300, 1000]
+    return fly.table("powers", {"x": [*x, 0, -5], "y": [*(2 * k ** 1.5 for k in x), 7, 8], "g": ["a", "b", "a", "b", "a", "b", "a", "a", "b"]})
+
+
+def ends(made, axis="x"):
+    side = made["frames"][0]["pairs"][0][axis]
+    return side["low"], side["high"]
+
+
+def test_limits_change_what_is_shown_and_not_what_is_worked_out(penguins):
+    settings = dict(x="bill_length_mm", y="body_mass_g", graph_type="line_of_fit")
+    whole, part = window(penguins, **settings), window(penguins, **settings, x_min=40, x_max=50, y_max=5000)
+    assert part["details"] == whole["details"] and ends(part) == (40, 50)
+    assert ends(part, "y") == (ends(whole, "y")[0], 5000)
+    rows = [int(r) for r in part["spots"]["row"]]
+    assert sorted(rows) == [i + 1 for i in np.flatnonzero(penguins.find_rows("bill_length_mm >= 40 and bill_length_mm <= 50 and body_mass_g <= 5000"))]
+    assert f"{342 - len(rows)} rows are outside the limits of the axes, and not shown. The line is still fitted to them." in part["notes"]
+    frame = part["frames"][0]
+    assert all(frame["left"] - .1 <= x <= frame["left"] + frame["width"] + .1 for x in part["spots"]["x"])
+    assert part["svg"].count("-limits") > 2 and "-limits" not in whole["svg"]
+
+
+def test_limits_of_bars_and_dates(penguins):
+    made = window(penguins, x="species", y_max=100)
+    assert ends(made, "y") == (0, 100) and made["notes"] == ["The limits of the y axis cut off part of the bars."]
+    assert window(penguins, x="species", y_max=200)["notes"] == []
+    t = fly.table("t", {"day": ["2026-01-01", "2026-01-11", "2026-02-01"], "x": [1, 2, 3]})
+    t.set_column("day", type="date")
+    made = window(t, x="day", y="x", x_min="2026-01-05", x_max="2026-01-21")
+    assert np.diff(ends(made)) == 16 and made["spots"]["row"] == [2]
+
+
+def test_line_of_fit_on_log_scales_is_fitted_to_logarithms(powers):
+    made = window(powers, x="x", y="y", graph_type="line_of_fit", x_scale="log", y_scale="log")
+    assert made["details"] == ["log10(y) = 0.30103 + 1.5 × log10(x), R² 1.000, 7 rows"]
+    assert made["notes"] == ["2 rows are left out because x is zero or negative, which a log scale can't show. The line is fitted without them.",
+                             "The line is fitted to the logarithms of y and x, because of the log scale."]
+    xs, rows = made["spots"]["x"], made["spots"]["row"]
+    assert rows == [1, 2, 3, 4, 5, 6, 7] and np.allclose(np.diff([xs[0], xs[2], xs[4], xs[6]], 2), 0, atol=.2)  # tens are evenly spaced
+    assert ">x (log scale)<" in made["svg"] and ">1000<" in made["svg"]
+    half = window(powers, x="x", y="y", graph_type="line_of_fit", x_scale="log")
+    assert half["details"][0].startswith("y = ") and "× log10(x)" in half["details"][0]
+    plain = window(powers, x="x", y="y", graph_type="line_of_fit")
+    assert "9 rows" in plain["details"][0] and plain["notes"] == []
+
+
+def test_smooth_curve_on_log_scales(powers):
+    powers.exclude_rows("x <= 0")
+    made = window(powers, x="x", y="y", graph_type="smooth_curve", x_scale="log", y_scale="log")
+    assert made["notes"] == ["The curve is fitted to the logarithms of y and x, because of the log scale."]
+    line = next(e.get("d") for e in ET.fromstring(made["svg"]).iter(f"{SVG}path") if (e.get("data-tip") or "").startswith("Smooth curve"))
+    x, y = np.array(re.findall(r"(-?[\d.]+) (-?[\d.]+)", line), float).T
+    assert np.allclose(y, np.interp(x, x[[0, -1]], y[[0, -1]]), atol=.3)  # a power is a straight line
+
+
+def test_histogram_and_heatmap_on_log_scales(powers):
+    made = window(powers, x="x", x_scale="log", bin_width=1)
+    assert [tip.split("\n")[1] for tip, _ in marks(made)] == ["x: 1 up to 10", "x: 10 up to 100", "x: 100 up to 1000", "x: 1000 up to 10,000"]
+    assert counted(powers, made) == 7 and made["bin_width"] == 1
+    assert counted(powers, window(powers, x="x", x_scale="log", color="g")) == 7
+    assert counted(powers, window(powers, x="x", y="y", graph_type="heatmap", x_scale="log", y_scale="log")) == 7
+
+
+def test_statistics_on_a_log_scale_use_every_row():
+    t = fly.table("t", {"g": ["a", "a", "b", "b", "c"], "y": [0, 10, -3, 1, 100]})
+    made = window(t, x="g", y="y", graph_type="line", y_scale="log")
+    assert [tip.split("\n")[0] for tip, _ in marks(made) if tip and tip.startswith("mean")] == ["mean 5", "mean 100"]
+    assert made["notes"] == ["1 mean is left out because of being zero or negative, which a log scale can't show."]
+    box = window(t, x="g", y="y", y_scale="log")
+    assert box["notes"] == ["2 rows are left out because y is zero or negative, which a log scale can't show. The boxes are worked out without them."]
+
+
+@pytest.mark.parametrize("settings, message", [
+    ({"x": "x", "x_scale": "ln"}, "Choose one of"), ({"x": "g", "x_scale": "log"}, "x axis has groups"), ({"x": "x", "y_scale": "log"}, "y axis has nothing"),
+    ({"x": "g", "y": "y", "graph_type": "bars", "y_scale": "log"}, "Bars start at 0, which a log scale"),
+    ({"x": "g", "y": "y", "graph_type": "bars", "y_min": 1}, "must leave room"), ({"x": "g", "y_min": 1}, "must leave room"),
+    ({"x": "g", "x_min": 1}, "x axis has groups"), ({"x": "x", "y": "y", "x_min": 5, "x_max": 5}, "x_min must be below x_max"),
+    ({"x": "x", "x_min": "5,5"}, "must be a number"), ({"x": "x", "x_min": True}, "must be a number"), ({"x": "x", "x_min": 0, "x_scale": "log"}, "above 0"),
+    ({"x": "x", "graph_type": "points", "y_max": 3}, "nothing on it"), ({"x": "x", "y": "y", "x_min": 1e6}, "x_min is 1,000,000, and everything on the x axis is below"),
+    ({"x": "x", "y": "y", "y_max": -1e6}, "above that"), ({"x": ["x", "y"], "separate": True, "x_max": 9}, "limits of their own axes"),
+    ({"x": "day", "x_max": 5}, "x_max: .*not a date"), ({"x": "day", "x_scale": "log"}, "x axis has dates"), ({"x": "low", "x_scale": "log"}, "zero or negative"),
+    ({"x": "g", "y": "low", "graph_type": "line", "y_scale": "log"}, "Nothing is above 0")])
+def test_mistakes_with_limits_and_scales(settings, message):
+    t = fly.table("t", {"x": [1, 2, 3], "y": [1, 2, 4], "g": ["a", "b", "c"], "day": ["2026-01-01", "2026-01-02", "2026-01-03"], "low": [0, -1, -2]})
+    t.set_column("day", type="date")
+    with pytest.raises(fly.StatError, match=message):
+        t.graph(**settings).svg()
+
+
+@pytest.mark.parametrize("low, high, texts", [(1, 1000, ["1", "3", "10", "30", "100", "300", "1000"]), (.002, 20, ["0.01", "0.1", "1", "10"]), (3000, 6000, ["3000", "3500", "4000", "4500", "5000", "5500", "6000"]),
+                                              (1e-12, 1e12, ["1e-12", "0.0001", "10,000", "1e+12"])])
+def test_ticks_of_a_log_scale(low, high, texts):
+    found = [t for _, t in draw.log_ticks(low, high, 7)]
+    assert len(found) <= 7 and (found == texts if high < 1e6 else set(found) >= {"1"})
+
+
+# ---------------------------------------------------------------- PNG pictures
+
+def read_png(data):
+    """The width, height, dots per meter and colors (as rows of red, green, blue, opacity) of a PNG file."""
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    at, parts = 8, {}
+    while at < len(data):
+        size, kind = struct.unpack(">I4s", data[at:at + 8])
+        body = data[at + 8:at + 8 + size]
+        assert struct.unpack(">I", data[at + 8 + size:at + 12 + size])[0] == zlib.crc32(kind + body)
+        parts[kind] = parts.get(kind, b"") + body
+        at += 12 + size
+    width, height, depth, color = struct.unpack(">IIBB", parts[b"IHDR"][:10])
+    assert (depth, color) == (8, 6)
+    raw = np.frombuffer(zlib.decompress(parts[b"IDAT"]), np.uint8).reshape(height, 1 + width * 4)
+    out, before = np.zeros((height, width * 4), np.uint8), np.zeros(width * 4, np.uint8)
+    for y in range(height):  # undo the filter of each line
+        kind, line = raw[y, 0], raw[y, 1:].copy()
+        if kind == 1:
+            line = np.cumsum(line.reshape(-1, 4), axis=0, dtype=np.uint8).ravel()
+        elif kind == 2:
+            line += before
+        elif kind > 2:
+            now = bytearray(line.tobytes())
+            for i in range(len(now)):
+                a, b, c = now[i - 4] if i > 3 else 0, int(before[i]), int(before[i - 4]) if i > 3 else 0
+                p = a + b - c
+                near = min((a, b, c), key=lambda v: abs(p - v)) if kind == 4 else (a + b) // 2
+                now[i] = (now[i] + near) & 255
+            line = np.frombuffer(bytes(now), np.uint8)
+        out[y] = before = line
+    return width, height, struct.unpack(">II", parts[b"pHYs"][:8]), out.reshape(height, width, 4)
+
+
+def test_png_from_a_script(tmp_path):
+    i = Interpreter()
+    usual, small = (tmp_path / "a.png").as_posix(), (tmp_path / "b.PNG").as_posix()
+    i.run(f't = table("t", {{"g": {{"a", "b", "b"}}}})\ng = t.graph("g", width: 400, height: 250)\ng.save("{usual}")\ng.save("{small}", dots_per_inch: 96)')
+    assert i.workspace.log[-1] == f't.graph("g", width: 400, height: 250).save("{small}", dots_per_inch: 96)'
+    assert struct.unpack(">II", (tmp_path / "a.png").read_bytes()[16:24]) == (1250, 781)
+    width, height, per_meter, dots = read_png((tmp_path / "b.PNG").read_bytes())
+    assert (width, height, per_meter) == (400, 250, (3780, 3780)) and (dots[..., 3] == 255).all()
+    blue = (dots[..., :3] == [0x25, 0x7d, 0xe0]).all(axis=2)
+    tall = [blue[:, x].sum() for x in (130, 320)]  # the second bar stands for twice as many rows
+    assert tall[1] == pytest.approx(2 * tall[0], abs=3)
+
+
+def test_png_shows_its_text():
+    """Text comes from a font, and a font that isn't there leaves a picture without words."""
+    t = fly.table("t", {"x": [1, 2, 3]})
+    def dark(title):
+        return (read_png(t.graph("x", title=title, width=400, height=250).png(96))[3][:30, :, :3] < 100).all(axis=2).sum()
+    assert dark("") == 0 and dark("Title of this graph") > 200
+
+
+def test_the_fonts_in_fly_are_enough():
+    import resvg_py
+
+    from fly.png import FONTS
+    svg = fly.table("t", {"x": [1, 2, 3]}).graph("x", title="Title", width=400, height=250).svg()
+    fonts = [(FONTS / f"LiberationSans-{w}.ttf").read_bytes() for w in ("Regular", "Bold")]
+    made = [resvg_py.svg_to_bytes(svg_string=svg, skip_system_fonts=True, font_data=f, sans_serif_family="Liberation Sans") for f in (fonts, [])]
+    assert len(made[0]) > len(made[1]) + 500
+
+
+def test_a_png_can_be_too_big(penguins):
+    with pytest.raises(fly.StatError, match="50,000 by 50,000 dots, which is too many"):
+        penguins.graph("species", width=4000, height=4000).png(1200)
