@@ -38,8 +38,8 @@ DESIGNS = ("central_composite", "box_behnken")
 AXIAL = ("rotatable", "face", "orthogonal_blocks")
 
 # (factors, runs): what each factor after the basic ones is made from. These have minimum aberration: the best resolution, and
-# the fewest words of that length. They are in Box, Hunter and Hunter (2005), Montgomery (2012) and Chen, Sun and Wu (1993), and those with 128 runs in
-# the catalogue of the R package FrF2.
+# the fewest words of that length. They are in Box, Hunter and Hunter (2005), Montgomery (2012) and Chen, Sun and Wu (1993),
+# and those with 128 runs in the catalogue of the R package FrF2.
 FRACTIONS = {k: x.split() for k, x in {
     (3, 4): "AB",
     (4, 8): "ABC", (5, 8): "AB AC", (6, 8): "AB AC BC", (7, 8): "AB AC BC ABC",
