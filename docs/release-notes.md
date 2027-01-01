@@ -26,6 +26,10 @@ version's release page, as described in [How Fly is built](development.md#releas
 - Type values under **Predict at** to predict Y for them, with intervals. Predicted values and residuals can be added to the table.
 - In a script, `linear_model` and `add_linear_model_columns`. [Analysis](analysis.md#linear-model) explains them.
 
+**Fixed since 0.13.0**
+
+- In GraphIt, a button pressed while the graph was being drawn again, such as after the window changed size, could be refused.
+
 ## 0.13.0
 
 **New in 0.13.0**

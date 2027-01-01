@@ -723,6 +723,16 @@ def test_several_columns(page, graphit):
     expect(page.locator("#message")).to_contain_text("a bar width of its own")
 
 
+def test_a_setting_waits_for_a_graph_that_is_drawn_again(page, graphit):
+    """A change of size while a graph is being made starts another. A button pressed then must wait for that one."""
+    page.evaluate("""() => { const send = window.fetch; let wait = 500;
+      window.fetch = async (to, ...rest) => { if (to.includes("draw_graph")) await new Promise(done => setTimeout(done, wait += 200)); return send(to, ...rest); }; }""")
+    put(page, "X", "species")
+    page.set_viewport_size({"width": 1300, "height": 850})
+    press(page, "Stacked", "#graph-settings")
+    code(page, 'penguins.graph("species", stacked: true)')
+
+
 def test_settings_of_graphs(page, graphit):
     put(page, "X", "species")
     press(page, "Stacked", "#graph-settings")
