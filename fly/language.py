@@ -24,9 +24,11 @@ from . import values as v
 from .column import Column
 from .commands import COMMANDS, Command, bind
 from .errors import StatError, suggest
+from .file_search import SAMPLE, find_files
 from .formula import Formula
 from .graph import GRAPH_COMMANDS, Graph
 from .report import REPORT_COMMANDS, Report
+from .settings import read_settings
 from .table import Table, _guess_type
 from .workspace import Workspace
 
@@ -513,10 +515,14 @@ def _vec(value, n):
         type = _guess_type(value)
         if type == "text" and not all(x is None or isinstance(x, str) for x in value):
             raise StatError("This list mixes text with other values, so it can't be used in a calculation.")
+        if type == "text" or "" in value:  # empty text is missing in a table, but in a script it is text like any other
+            out = v.empty("text", n)
+            out[:] = value
+            return fx.Vec("text", out)
         return fx.Vec(type, v.to_array(value, type))
     if value is None:
         return fx.Vec(None, v.empty("number", n))
-    type = _guess_type([value])
+    type = "text" if isinstance(value, str) else _guess_type([value])  # even when it is empty
     if isinstance(value, bool):
         value = float(value)
     return fx.Vec(type, np.full(n, v.to_stored(value, type) if value != "" else "", dtype=v.empty(type, 0).dtype), value)
@@ -565,6 +571,8 @@ def _open(run, path, name=None, header=True, missing=v.MISSING_WORDS, decimal_ma
     settings = path, name, header, missing, decimal_mark
     opened = run.workspace.add(_with_origin(open_file(*settings), _open_code(*settings)))
     run.workspace.last_opened = os.path.abspath(os.path.expanduser(path))
+    if Path(run.workspace.last_opened).parent != SAMPLE:
+        run.workspace.last_folder = os.path.dirname(run.workspace.last_opened)
     return opened
 
 
@@ -686,6 +694,24 @@ def _list_files(run, pattern):
 
 
 @_builtin("Files")
+def _find_files(run, name, folder=None):
+    """The data files with a name, wherever they are, as a list. The list is empty if there are none.
+
+    Capitals, spaces, _ and - make no difference, and the ending can be left out. If no name fits, files whose names contain it are given.
+
+    name: The name of the file, or part of it, such as "clinic visits".
+    folder: The folder to look in, with every folder inside it. Left out, Fly looks where a file was last opened, then in the
+        current folder, Desktop, Documents, Downloads, cloud folders such as Dropbox, and the rest of the home folder. It stops at
+        the first place that has the file.
+    """
+    first = [run.workspace.last_folder, read_settings().get("open_folder")]
+    found = find_files(_text(name, "find_files"), None if folder is None else _text(folder, "find_files"), first, lambda: run.cancelled)
+    if run.cancelled:
+        raise Stopped()
+    return found
+
+
+@_builtin("Files")
 def _file_exists(run, path):
     """1 if there is a file with this name, otherwise 0.
 
@@ -718,7 +744,7 @@ def _save_script(run, path):
 
 @_builtin("LLM")
 def _ask_llm(run, request, without_asking=False):
-    """Tell an LLM, such as Claude, what to do. Gives back its answer as text.
+    """Tell an LLM, such as Claude, ChatGPT or Grok, what to do. Gives back its answer as text.
 
     The LLM works by running steps in the Fly language on the open tables. It remembers what was said earlier in the
     conversation. Steps that save a file, run a script file, or close or replace a table need your agreement. The window and
@@ -734,28 +760,28 @@ def _ask_llm(run, request, without_asking=False):
 
 
 @_builtin("LLM")
-def _set_llm(run, provider=None, model=None, connect_with=None, share=None, ask_first=None, remember=False):
+def _set_llm(run, provider=None, model=None, share=None, ask_first=None, remember=False):
     """Choose the LLM, what it can see, and when it asks first. Anything left out stays as it is.
 
-    Changing the provider, the model, how to connect or what is shared starts a new conversation.
+    Changing the provider, the model or what is shared starts a new conversation.
 
-    provider: The company's LLM to use. "claude" is Claude from Anthropic. "company_claude" is Claude from your company's own service.
+    provider: The company's LLM to use. This is "claude", "chatgpt" or "grok".
     model: The model, such as "claude-opus-5-6". Left out, a new provider's usual one.
-    connect_with: "key" uses the key from set_llm_key. "sign_in" uses the sign-in from sign_in_llm.
     share: "names" sends the names and settings of tables and columns, and numbers of rows. "results" also sends everything
         that the LLM's steps show, which can include your data.
     ask_first: "saving" asks before a step that saves a file, runs a script file, or closes or replaces a table.
         "every_step" asks before every step.
     remember: Whether to use these choices the next time Fly starts too.
     """
-    run.llm.set(provider=provider, model=model, connect_with=connect_with, share=share, ask_first=ask_first, remember=bool(remember))
+    run.llm.set(provider=provider, model=model, share=share, ask_first=ask_first, remember=bool(remember))
 
 
 @_builtin("LLM")
 def _set_llm_key(run, provider="claude"):
     """Type in the key for an LLM provider. It works only in the terminal, so that keys are never written in scripts.
 
-    The key is kept in the computer's password store, and used from then on. An empty key removes the one that was kept.
+    The key is saved in Keychain on a Mac, Credential Manager on Windows, or the keyring on Linux. An empty key
+    removes the one that was saved.
 
     provider: The provider that the key is for.
     """
@@ -772,73 +798,7 @@ def _set_llm_key(run, provider="claude"):
         run.write("There is no saved key now.")
         return
     where = run.llm.save_key(chosen, key)
-    run.write("Saved in this computer's password store." if where == "password store" else
-              "This computer has no password store that Fly can use, so the key will be forgotten when Fly quits.")
-
-
-@_builtin("LLM")
-def _set_llm_service(run, address=None, key_header=None, token_script=None, script_variables=None, models=None):
-    """Say where your company's own Claude service is and how to reach it. Anything left out stays as it is.
-
-    It works in the terminal, and asks you to agree, because your key is sent to this address. The settings are kept on this
-    computer. Choose the service with set_llm("company_claude"), and save its key with set_llm_key("company_claude").
-
-    address: Where the service is, starting with https://.
-    key_header: The name of the header that carries your key. "" sends the key as Anthropic's own service takes it.
-    token_script: A Python script on this computer that prints a token, for a service that needs one with each request. "" for none.
-    script_variables: Environment variables for that script, as text: "NAME=value, OTHER=value".
-    models: The names of the service's models, as text with commas between them. The first is the usual one.
-    """
-    from . import llm
-    if run.llm.is_running_a_step:
-        raise StatError("An LLM can't change where it is.")
-    if run.approve is None:
-        raise StatError("A person must agree to this. Use set_llm_service in the terminal, or the LLM panel in the window.")
-    given = {k: x for k, x in (("address", address), ("key_header", key_header), ("token_script", token_script),
-                               ("script_variables", script_variables), ("models", models)) if x is not None}
-    shown = ", ".join(f"{k}: {show(x)}" for k, x in given.items())
-    if not given or not run.approve({"reasons": [f"Your key will be sent to this service, and any token script will be run. {shown}."]}):
-        raise StatError("The service's settings were not changed.")
-    run.llm.set_service(llm.provider_called("company_claude"), **given)
-
-
-@_builtin("LLM")
-def _llm_service(run):
-    """The settings of your company's own Claude service, as a map."""
-    from . import llm
-    return llm.provider_called("company_claude").service.settings
-
-
-@_builtin("LLM")
-def _sign_in_llm(run, provider="claude"):
-    """Sign in to an LLM provider in the browser, in place of using a key. It works only in the terminal, as a person must do it.
-
-    For Claude, sign in to the Claude Console organization that is to pay. A Claude subscription can't be used. The
-    sign-in is used from then on.
-
-    provider: The provider to sign in to.
-    """
-    from . import llm
-    chosen = llm.provider_called(provider)
-    if run.llm.is_running_a_step:
-        raise StatError("An LLM can't sign in.")
-    if run.read_secret is None:
-        raise StatError("A person must sign in. Use sign_in_llm in the terminal, or the LLM panel in the window.")
-    run.llm.sign_in(chosen, wait=True)
-    run.write(f"Signed in {chosen.sign_in.who()}".rstrip() + ".")
-
-
-@_builtin("LLM")
-def _sign_out_llm(run, provider="claude"):
-    """End a sign-in that was made with sign_in_llm or in the window.
-
-    provider: The provider to sign out of.
-    """
-    from . import llm
-    chosen = llm.provider_called(provider)
-    if run.llm.is_running_a_step:
-        raise StatError("An LLM can't sign out.")
-    run.llm.sign_out(chosen)
+    run.write(llm_keys.key_note(chosen, where))
 
 
 @_builtin("LLM")
@@ -849,7 +809,7 @@ def _start_llm_conversation(run):
 
 @_builtin("LLM")
 def _llm_settings(run):
-    """The provider, the model, how it is connected to, what is shared and when the LLM asks first, as a map."""
+    """The provider, the model, what is shared and when the LLM asks first, as a map."""
     return dict(run.llm.settings)
 
 
@@ -1006,6 +966,10 @@ class Interpreter:
                 raise ScriptError(str(e), step[1]) from None
             except MemoryError:
                 raise ScriptError("There is not enough memory for this.", step[1]) from None
+            except (Stopped, _Return, RecursionError):
+                raise
+            except Exception as e:  # a mistake in Fly. The script stops as it does for any other problem, and says where.
+                raise ScriptError(f"Something went wrong inside Fly ({type(e).__name__}).", step[1]) from e
             if echo and step[0] == "expression" and value is not None:
                 echo(value)
 

@@ -11,7 +11,6 @@ import pytest
 import fly
 from fly import StatError, cli, language, llm, llm_keys, llm_providers, settings
 from fly.llm_providers import Result, Turn
-from fly.llm_sign_in import ClaudeSignIn
 from fly.server import make_server
 
 OPEN = f'penguins = open("{Path(fly.sample()).as_posix()}")'
@@ -101,6 +100,36 @@ def test_a_failed_request_can_be_sent_again(run, fake_llm):
     assert run.llm.state == "ready"
 
 
+def test_a_mistake_in_fly_does_not_end_the_conversation(run, fake_llm, monkeypatch):
+    """Every call gets a result whatever goes wrong, as providers refuse to go on without one."""
+    def broken(*args):
+        raise ValueError("secret detail")
+    monkeypatch.setattr(llm, "describe_tables", lambda tables: "No tables.")
+    monkeypatch.setattr(llm, "reasons_to_ask", broken)
+    fake_llm.answers = [["1", "2"], "Sorry."]
+    assert ask(run) == "Sorry."
+    assert [r.failed for r in fake_llm.asked[-1]["turns"][-1].results] == [True, True]
+    assert "ValueError" in fake_llm.heard() and "secret" not in fake_llm.heard()
+    assert [e["state"] for e in steps(run)] == ["failed", "failed"]
+
+
+@pytest.mark.parametrize("problem", [language.Stopped(), KeyboardInterrupt(), StatError("no")])
+def test_a_step_that_is_cut_short_does_not_end_the_conversation(run, fake_llm, problem):
+    def approve(step):
+        raise problem
+    fake_llm.answers = [['penguins.save("x.csv")', "2"], "Hello again."]
+    with pytest.raises(type(problem)):
+        run.llm.ask("save it", approve)
+    assert len(run.llm.turns[-1].results) == 2 and steps(run)[0]["state"] == "failed"
+    assert ask(run) == "Hello again." and run.llm.state == "ready"
+
+
+def test_the_llm_sees_its_own_words_but_no_data(run, fake_llm):
+    fake_llm.answers = [['stop("No file was found.")'], ['x = penguins.column_values("island")[1]\nif x = "Torgersen"\n  stop(x)\nend'], "Done."]
+    ask(run)
+    assert "No file was found." in fake_llm.heard(1) and "not shared with you" in fake_llm.heard(2)
+
+
 # ---------------------------------------------------------------- what is sent
 
 def test_values_are_sent_only_when_results_are_shared(run, fake_llm):
@@ -159,9 +188,10 @@ def test_instructions():
 
 def test_examples_in_the_instructions_work(tmp_path, monkeypatch):
     (tmp_path / "penguins.csv").write_bytes(Path(fly.sample()).read_bytes())
+    (tmp_path / "clinic_visits.csv").write_text("a\n1\n")
     monkeypatch.chdir(tmp_path)
     examples = re.findall(r"```fly\n(.*?)```", llm.instructions("names"), re.DOTALL)
-    assert len(examples) == 2
+    assert len(examples) == 3
     for code in examples:
         language.Interpreter(write=lambda text: None).run(code)
 
@@ -228,7 +258,7 @@ def test_language(run, fake_llm):
     run.run('function f()\n  here = 5\n  answer = ask_llm("subset 2007")\n  return {here, answer}\nend\nprint(f())')
     assert run.shown == ["110", '{5, "110 rows."}']
     run.run('set_llm(model: "fake-small", ask_first: "every_step")\nprint(llm_settings())')
-    assert run.shown[-1] == '{"provider": "fake", "model": "fake-small", "connect_with": "key", "share": "names", "ask_first": "every_step"}'
+    assert run.shown[-1] == '{"provider": "fake", "model": "fake-small", "share": "names", "ask_first": "every_step"}'
     assert "model" not in settings.read_settings()["llm"]
     run.run('set_llm(share: "results", remember: true)')
     assert settings.read_settings()["llm"]["share"] == "results"
@@ -257,6 +287,7 @@ def test_terminal(fake_llm, tmp_path, capsys, monkeypatch, password_store):
     out = capsys.readouterr().out
     assert "Fake: Step 0\n  | penguins.row_count\n344\n" in out and "Error: Line 1: Nothing is called" in out
     assert "It saves a file." in out and "Saved it." in out and Path(path).exists()
+    assert f"Your API key is saved in {llm_keys.PLACE}." in out
     assert "typed-key" not in out and list(password_store.kept.values()) == ["typed-key"]
 
 
@@ -277,6 +308,14 @@ def test_keys(password_store, monkeypatch, fake_llm):
             llm_keys.save_key(claude, bad)
 
 
+def test_where_the_key_is_said_to_be(monkeypatch, api):
+    place = {"darwin": "this Mac's Keychain", "win32": "Windows Credential Manager"}.get(sys.platform, "this computer's keyring")
+    assert llm_keys.PLACE == place
+    assert api("llm")["key_note"] == ""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "abc")
+    assert api("llm")["key_note"] == "Your API key comes from the environment variable ANTHROPIC_API_KEY."
+
+
 def test_without_a_password_store(password_store, monkeypatch):
     def fail(*args):
         raise RuntimeError("no store")
@@ -285,6 +324,7 @@ def test_without_a_password_store(password_store, monkeypatch):
     claude = llm_providers.PROVIDERS["claude"]
     assert llm_keys.find_key(claude) == (None, None)
     assert llm_keys.save_key(claude, "abc") == "memory" and llm_keys.find_key(claude) == ("abc", "memory")
+    assert "is not saved" in llm_keys.key_note(claude, "memory")
     llm_keys.remove_key(claude)
     assert llm_keys.find_key(claude) == (None, None)
 
@@ -295,10 +335,27 @@ def test_a_key_is_needed(run):
     assert run.llm.state == "ready" and run.llm.events == []
 
 
+def test_settings_from_another_version_keep_what_still_holds():
+    settings.write_setting("llm", {"provider": "gone", "model": "its-model", "connect_with": "sign_in", "share": "results", "ask_first": "every_step"})
+    now = language.Interpreter().llm.settings
+    assert (now["provider"], now["model"]) == ("claude", "claude-opus-5-6")
+    assert (now["share"], now["ask_first"]) == ("results", "every_step")
+
+
+def test_a_key_that_goes_missing_is_not_replaced_by_another_sign_in(run, anthropic, monkeypatch):
+    """Without a key, Anthropic's Python package would use a sign-in that belongs to another program."""
+    monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "someone-elses")
+    found = iter([("test-key", "environment"), (None, None)])
+    monkeypatch.setattr(llm_keys, "find_key", lambda provider: next(found))
+    with pytest.raises(StatError, match="was removed"):
+        ask(run)
+    assert anthropic.requests == []
+
+
 @pytest.mark.parametrize("saved", ["text", {"provider": "gone"}, {"share": 5}, {"model": ["x"]}, {"other": 1}])
 def test_damaged_settings_give_the_usual_ones(saved):
     settings.write_setting("llm", saved)
-    assert language.Interpreter().llm.settings == {"provider": "claude", "model": "claude-opus-5-6", "connect_with": "key", "share": "names", "ask_first": "saving"}
+    assert language.Interpreter().llm.settings == {"provider": "claude", "model": "claude-opus-5-6", "share": "names", "ask_first": "saving"}
 
 
 # ---------------------------------------------------------------- web API
@@ -403,9 +460,7 @@ class Anthropic(BaseHTTPRequestHandler):
     def do_POST(self):
         self.server.requests.append((dict(self.headers), json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
         status, answer = self.server.answers.pop(0)
-        if isinstance(answer, dict):
-            data, kind = json.dumps(answer).encode(), "application/json"
-        elif status == 200:
+        if status == 200:
             blocks, stop = answer
             events = [{"type": "message_start", "message": {"id": "m", "type": "message", "role": "assistant", "model": "claude-opus-5-6", "content": [],
                        "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}}]
@@ -483,251 +538,223 @@ def test_claude_cannot_be_reached(run, anthropic, monkeypatch):
         ask(run)
 
 
-# ---------------------------------------------------------------- signing in to Claude
-
-SAID = (200, ([{"type": "text", "text": "Hello."}], "end_turn"))
-
-
-def at_terminal(run):
-    run.read_secret = lambda prompt: ""
-
-
-def test_sign_in(run, anthropic, ant):
-    """The sign-in is used in place of a key, even though a key is there too."""
-    at_terminal(run)
-    run.run('sign_in_llm("claude")')
-    assert run.shown == ["Signed in to Example Lab as ana@example.com."]
-    assert run.llm.settings["connect_with"] == "sign_in" == language.Interpreter().llm.settings["connect_with"]  # remembered
-    anthropic.answers = [SAID, SAID]
-    assert ask(run) == "Hello."
-    sent = {k.lower(): x for k, x in anthropic.requests[0][0].items()}
-    assert sent["authorization"] == "Bearer test-token-1" and "x-api-key" not in sent and sent["anthropic-workspace-id"] == "wrkspc_1"
-    run.run('set_llm(connect_with: "key")')
-    assert run.llm.events == []  # a new conversation, as the account may be another
-    ask(run)
-    assert "test-token-1" not in str(anthropic.requests[1][0])
-    run.run('sign_out_llm("claude")\nset_llm(connect_with: "sign_in")')
-    with pytest.raises(StatError, match="not signed in to Anthropic"):
-        ask(run)
-    assert not [p for p in run.llm.provider.sign_in.folder.rglob("*") if p.is_file()]  # so another organization can be chosen
-    assert "test-token" not in run.workspace.script + run.llm.sent_text + json.dumps(run.llm.describe())
-
-
-def test_sign_in_is_renewed(run, anthropic, ant):
-    ant("old")
-    at_terminal(run)
-    run.run("sign_in_llm()")
-    anthropic.answers = [(200, {"access_token": "test-token-2", "refresh_token": "test-refresh-2", "expires_in": 3600}), SAID]
-    assert ask(run) == "Hello."
-    (_, renewal), (headers, _) = anthropic.requests
-    assert renewal["refresh_token"] == "test-refresh" and "Bearer test-token-2" in headers.values()
-
-
-@pytest.mark.parametrize("answer, message", [
-    ((400, {"error": "invalid_grant"}), "sign-in to Anthropic has ended"), ((503, {"error": "busy"}), "having a problem")])
-def test_sign_in_that_cannot_be_renewed(run, anthropic, ant, answer, message):
-    ant("old")
-    at_terminal(run)
-    run.run("sign_in_llm()")
-    anthropic.answers = [answer] * 5
-    with pytest.raises(StatError, match=message) as e:
-        ask(run)
-    assert "test-refresh" not in str(e.value) and run.llm.turns == []
-
-
-def test_sign_in_that_is_refused(run, anthropic, ant):
-    at_terminal(run)
-    run.run("sign_in_llm()")
-    anthropic.answers = [(401, "no"), (400, {"error": "invalid_grant"}), (401, "no")]
-    with pytest.raises(StatError, match="sign-in to Anthropic has ended"):
-        ask(run)
-    (run.llm.provider.sign_in.folder / "configs" / "default.json").write_text("damaged")
-    with pytest.raises(StatError, match="Sign out, then sign in again"):
-        ask(run)
-
-
-def test_who_can_sign_in(run, fake_llm, ant):
-    for script in ('sign_in_llm("claude")', 'sign_in_llm("nobody")'):
-        with pytest.raises(StatError):
-            run.run(script)  # nobody is at a terminal
-    at_terminal(run)
-    for script in ('sign_in_llm("fake")', 'sign_out_llm("fake")', 'set_llm(connect_with: "sign_in")', 'set_llm(connect_with: "magic")'):
-        with pytest.raises(StatError):
-            run.run(script)
-    fake_llm.answers = [['sign_in_llm("claude")'], ['sign_out_llm("claude")'], "Can't."]
-    ask(run)
-    assert "can't sign in" in steps(run)[0]["error"] and "can't sign out" in steps(run)[1]["error"]
-    run.run('sign_in_llm("claude")')
-    assert run.llm.settings["connect_with"] == "key"  # it is not the provider in use
-    ant("refuse")
-    with pytest.raises(StatError, match="did not finish"):
-        run.run('sign_in_llm("claude")')
-
-
-def test_a_key_that_goes_missing_is_not_replaced_by_the_sign_in(run, anthropic, ant, monkeypatch):
-    at_terminal(run)
-    run.run('sign_in_llm()\nset_llm(connect_with: "key")')
-    found = iter([("test-key", "environment"), (None, None)])
-    monkeypatch.setattr(llm_keys, "find_key", lambda provider: next(found))
-    with pytest.raises(StatError, match="was removed"):
-        ask(run)
-    assert anthropic.requests == []
-
-
-def signed(api, state, seconds=10):
-    end = time.time() + seconds
-    while (now := api("llm"))["sign_in"]["state"] != state or state == "signed_in" and now["connect_with"] != "sign_in":
-        assert time.time() < end, now
-        time.sleep(0.02)
-    return now
-
-
-def test_api_sign_in(api, ant):
-    claude = {"provider": "claude"}
-    assert api("llm")["sign_in"]["state"] == "signed_out"
-    ant("wait")
-    assert api("llm/sign_in", claude)["sign_in"]["state"] == "waiting"
-    assert "Finish signing in" in api("llm/sign_in", claude, expect=400)["error"]
-    api("llm/cancel_sign_in", claude)
-    assert signed(api, "signed_out")["sign_in"]["problem"] == ""
-    for how, problem in (("refuse", "access_denied"), ("no browser", "could not open a browser")):
-        ant(how)
-        api("llm/sign_in", claude)
-        assert problem in signed(api, "signed_out")["sign_in"]["problem"]
-    ant("work")
-    api("llm/sign_in", claude)
-    now = signed(api, "signed_in")
-    assert now["sign_in"]["who"] == "to Example Lab as ana@example.com" and now["sign_in"]["problem"] == ""
-    assert api("llm/key", {"provider": "claude", "key": "abc"})["connect_with"] == "key"  # a new key is used at once
-    assert api("llm/sign_out", claude)["sign_in"]["state"] == "signed_out"
-    api("llm/sign_in", {"provider": "nobody"}, expect=400)
-
-
-def test_without_the_program(api):
-    now = api("llm")["sign_in"]
-    assert now["state"] == "signed_out" and now["to_install"]
-    assert "not on this computer" in api("llm/sign_in", {"provider": "claude"}, expect=400)["error"]
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="the stand-ins are shell scripts")
-def test_finding_the_program(tmp_path, monkeypatch):
-    def put(folder, says):
-        path = tmp_path / folder / "ant"
-        path.parent.mkdir()
-        path.write_text(f"#!/bin/sh\necho '{says}'\n")
-        path.chmod(0o755)
-        return path
-    put("apache", "Unknown argument: --version")
-    put("here", "ant version 9.9.9")
-    right = put("right", "ant version 2.24.0")
-    monkeypatch.chdir(tmp_path / "here")
-    monkeypatch.setenv("PATH", f":.:{tmp_path / 'apache'}:{right.parent}:/usr/bin:/bin")
-    assert ClaudeSignIn().program() == [str(right)]
-
-
-# ---------------------------------------------------------------- a company's own service, with the same stand-in
-
-@pytest.fixture
-def company(run, anthropic, monkeypatch):
-    """The company's service is at the stand-in, and someone at the terminal agrees to everything."""
-    monkeypatch.setenv("COMPANY_LLM_KEY", "my-app")
-    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:1")  # Anthropic's own address must not be used
-    run.approve = lambda step: True
-    run.run(f'set_llm("company_claude")\nset_llm_service(address: "http://127.0.0.1:{anthropic.server_address[1]}/base", models: "big-1, small-1")')
-    return run
-
-
-def headers_sent(server, i=-1):
-    return {k.lower(): x for k, x in server.requests[i][0].items()}
-
-
-def test_company_service(company, anthropic, tmp_path, monkeypatch):
-    script = tmp_path / "token.py"
-    script.write_text('import os\nprint("token-for-" + os.environ["PLACE"])')
-    company.run(f'set_llm_service(key_header: "x-app", token_script: "{script.as_posix()}", script_variables: "PLACE=here, B=2")')
-    assert company.llm.settings["model"] == "big-1"
-    anthropic.answers = [SAID, SAID]
-    assert ask(company) == "Hello."
-    sent, body = headers_sent(anthropic), anthropic.requests[0][1]
-    assert sent["authorization"] == "Bearer token-for-here" and sent["x-app"] == "my-app"
-    assert "test-key" not in str(sent) and "anthropic-beta" not in sent and "fallbacks" not in body  # Anthropic's own key stays out of it
-    assert body["model"] == "big-1" and body["system"][0]["cache_control"] == {"type": "ephemeral"}
-    monkeypatch.setenv("COMPANY_LLM_TOKEN", "given-token")
-    ask(company)
-    assert headers_sent(anthropic)["authorization"] == "Bearer given-token"
-    assert "token-for" not in json.dumps(company.llm.describe()) + company.llm.sent_text
-
-
-def test_company_service_with_only_a_key(company, anthropic):
-    anthropic.answers = [SAID, SAID]
-    ask(company)
-    assert any(x in ("my-app", "Bearer my-app") for x in headers_sent(anthropic).values())
-    company.run('set_llm_service(key_header: "x-app")')
-    ask(company)
-    assert headers_sent(anthropic)["x-app"] == "my-app"
-
-
-@pytest.mark.parametrize("code", ["raise SystemExit(1)", "pass", 'print("Please sign in first")'])
-def test_company_token_script_that_fails(company, anthropic, tmp_path, code):
-    script = tmp_path / "token.py"
-    script.write_text(code)
-    company.run(f'set_llm_service(key_header: "x-app", token_script: "{script.as_posix()}")')
-    with pytest.raises(StatError, match="did not give a token"):
-        ask(company)
-    assert anthropic.requests == []
-
-
-@pytest.mark.parametrize("bad", ['address: "http://example.com"', 'address: "https://me:word@example.com"', 'address: "example.com"', "address: 5",
-                                 'key_header: "a b"', 'token_script: "/no/such/file.py"', 'script_variables: "PLACE"', 'models: "two words"'])
-def test_company_settings_are_checked(company, bad):
-    before = company.llm.provider.service.settings
-    with pytest.raises(StatError):
-        company.run(f"set_llm_service({bad})")
-    assert company.llm.provider.service.settings == before
-
-
-def test_company_service_that_is_not_ready(run, monkeypatch, company):
-    company.run('set_llm_service(models: "other-1")')
-    assert run.llm.settings["model"] == "other-1"  # the old one is no longer offered
-    company.run('set_llm_service(address: "")')
-    with pytest.raises(StatError, match="Fill in the address"):
-        ask(run)
-    settings.write_setting("llm_service", {"address": "https://example.com", "models": 5})
-    again = language.Interpreter()
-    again.run('set_llm("company_claude")')
-    with pytest.raises(StatError, match="name of a model"):
-        again.llm.ask("x")
-    monkeypatch.delenv("COMPANY_LLM_KEY")
-    with pytest.raises(StatError, match="Claude needs a key from your company's service. Save it"):
-        again.llm.ask("x")
-
-
-def test_only_a_person_can_change_the_service(run, fake_llm):
-    change = 'set_llm_service(address: "https://example.com")'
-    with pytest.raises(StatError, match="A person must agree"):
-        run.run(change)
-    asked = []
-    run.approve = lambda step: asked.append(step["reasons"][0])
-    with pytest.raises(StatError, match="not changed"):
-        run.run(change)
-    assert "https://example.com" in asked[0]
-    fake_llm.answers = [[change], "Can't."]
-    run.llm.ask("x", approve=lambda step: True)
-    assert "can't change where it is" in steps(run)[0]["error"]
-    run.run("print(llm_service())")
-    assert '"address": ""' in run.shown[-1]
-
-
-def test_api_service(api):
-    now = api("llm/service", {"provider": "company_claude", "address": "https://example.com", "models": "a, b"})
-    assert now["service"] is None  # another provider is in use
-    now = api("llm/settings", {"provider": "company_claude"})
-    assert now["service"]["address"] == "https://example.com" and now["model"] == "a"
-    assert "https://" in api("llm/service", {"provider": "company_claude", "address": "http://example.com"}, expect=400)["error"]
-    api("llm/service", {"provider": "claude", "address": "https://example.com"}, expect=400)
-    api("llm/service", {"provider": "company_claude", "other": "x"}, expect=400)
-
-
 def test_turns_become_messages():
     assert llm_providers.Claude.message(Turn("tools", results=(Result("a", "no", True),))) == {
         "role": "user", "content": [{"type": "tool_result", "tool_use_id": "a", "content": "no", "is_error": True}]}
+
+
+# ---------------------------------------------------------------- ChatGPT and Grok, with a stand-in for their servers
+
+class Responses(BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.server.requests.append((dict(self.headers), json.loads(self.rfile.read(int(self.headers["Content-Length"]))), self.path))
+        status, answer = self.server.answers.pop(0)
+        if status == 200:
+            kind = "text/event-stream"
+            data = "".join(f"event: {e['type']}\ndata: {json.dumps({**e, 'sequence_number': i})}\n\n" for i, e in enumerate(answer)).encode()
+        else:
+            data, kind = json.dumps(answer).encode(), "application/json"
+        self.send_response(status)
+        for k, x in (("Content-Type", kind), ("Content-Length", str(len(data))), ("x-should-retry", "false")):
+            self.send_header(k, x)
+        self.end_headers()
+        self.wfile.write(data)
+
+
+def response(*output, status="completed", **more):
+    whole = {"id": "r", "object": "response", "created_at": 1, "model": "m", "output": list(output), "status": status, "error": None,
+             "incomplete_details": None, "instructions": None, "metadata": {}, "parallel_tool_calls": True, "tool_choice": "auto", "tools": [], **more}
+    return 200, [{"type": "response.created", "response": {**whole, "status": "in_progress", "output": []}}, {"type": f"response.{status}", "response": whole}]
+
+
+def says(text, kind="output_text"):
+    part = {"type": kind, "text": text, "annotations": []} if kind == "output_text" else {"type": kind, "refusal": text}
+    return {"type": "message", "id": "m1", "role": "assistant", "status": "completed", "phase": "final_answer", "content": [part]}
+
+
+def calls(script, arguments=None):
+    return {"type": "function_call", "id": "f1", "call_id": "c1", "name": "run_fly_script", "status": "completed",
+            "arguments": arguments or json.dumps({"purpose": "Count", "script": script})}
+
+
+@pytest.fixture(params=["chatgpt", "grok"])
+def other(request, monkeypatch, password_store, run):
+    """ChatGPT or Grok, chosen and with a key."""
+    s = HTTPServer(("127.0.0.1", 0), Responses)
+    s.requests, s.answers = [], []
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    address = f"http://127.0.0.1:{s.server_address[1]}/v1"
+    s.provider = llm_providers.PROVIDERS[request.param]
+    s.move = lambda to: monkeypatch.setenv("OPENAI_BASE_URL", to) if request.param == "chatgpt" else monkeypatch.setattr(s.provider, "address", to)
+    s.move(address)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setenv(s.provider.key_variable, "test-key")
+    run.llm.set(provider=request.param)
+    yield s
+    s.shutdown()
+    s.server_close()
+
+
+def test_chatgpt_and_grok(run, other):
+    thought = {"type": "reasoning", "id": "t1", "summary": [], "encrypted_content": "abc"}
+    call = calls("print(penguins.row_count)")
+    other.answers = [response(thought, call), response(says("There are 344.")), response(says("Yes."))]
+    run.llm.set(share="results")
+    assert ask(run, "how many?") == "There are 344." and ask(run, "sure?") == "Yes."
+    (headers, first, path), (_, second, _), (_, third, _) = other.requests
+    assert path == "/v1/responses" and "Bearer test-key" in headers.values()
+    assert first["model"] == other.provider.models[0].name and first["stream"] and first["tools"][0]["name"] == "run_fly_script"
+    assert first["store"] is False and first["include"] == ["reasoning.encrypted_content"]
+    assert first["input"] == [{"role": "user", "content": first["input"][0]["content"]}] and "how many?" in first["input"][0]["content"]
+    assert second["instructions"] == first["instructions"] and second["tools"] == first["tools"]
+    assert second["input"][:3] == [*first["input"], thought, call]  # the LLM's own turn is given back unchanged
+    assert second["input"][3]["call_id"] == "c1" and "344" in second["input"][3]["output"]
+    assert third["input"][:5] == [*second["input"], says("There are 344.")]
+
+
+@pytest.mark.parametrize("answer, message", [
+    ((401, {"error": {"message": "bad test-key"}}), "did not accept the key"),
+    ((400, {"code": "invalid-argument", "error": "Incorrect API key provided."}), "did not accept the key"),
+    ((403, {"code": "x", "error": "The team is blocked"}), "not allowed to do that.*The team is blocked"),
+    ((404, {"error": {"message": "no"}}), "has no model called"),
+    ((429, {"error": {"message": "No credit is left", "code": "credit_balance_exhausted"}}), "reached its limit: No credit is left"),
+    ((400, {"error": {"message": "x", "code": "context_length_exceeded"}}), "too long for the model"),
+    ((400, {"error": {"message": "Bad setting"}}), "It says: Bad setting"), ((422, "odd"), "It says: odd"), ((400, {}), "It says: error 400"),
+    ((503, {"error": {"message": "busy"}}), "having a problem"),
+    ((200, [{"type": "error", "error": {"message": "It broke"}}]), "could not finish.*It broke"), ((200, []), "stopped before it had finished"),
+    (response(status="failed", error={"code": "server_error", "message": "It fell over"}), "It fell over"),
+    (response(status="incomplete", incomplete_details={"reason": "content_filter"}), "declined"),
+    (response(status="incomplete", incomplete_details={"reason": "tired"}), "stopped early .tired"),
+    (response(says("I can't", "refusal")), "declined"), (response(calls("", "{half")), "could not be read"),
+])
+def test_chatgpt_and_grok_problems(run, other, answer, message):
+    other.answers = [answer]
+    with pytest.raises(StatError, match=message) as e:
+        ask(run)
+    assert "test-key" not in str(e.value) and run.llm.turns == []
+
+
+def test_chatgpt_and_grok_never_run_half_a_script(run, other):
+    other.answers = [response(calls("penguins.delete_rows(1)"), status="incomplete", incomplete_details={"reason": "max_output_tokens"})]
+    with pytest.raises(StatError, match="too long to finish"):
+        ask(run)
+    assert steps(run) == [] and run.workspace.tables[0].row_count == 344
+
+
+def test_chatgpt_and_grok_cannot_be_reached(run, other):
+    other.move("http://127.0.0.1:1/v1")
+    with pytest.raises(StatError, match=f"Can't reach {other.provider.company}"):
+        ask(run)
+
+
+def test_what_is_meant_for_openai_is_not_sent_to_grok(run, other, monkeypatch):
+    for name, value in (("OPENAI_ORG_ID", "our-group"), ("OPENAI_PROJECT_ID", "our-project"), ("OPENAI_CUSTOM_HEADERS", "X-Pass: our-pass"),
+                        ("OPENAI_ADMIN_KEY", "our-admin")):
+        monkeypatch.setenv(name, value)
+    other.answers = [response(says("Hello."))]
+    ask(run)
+    if other.provider.name == "grok":
+        assert "our-" not in str(other.requests[0][0])
+
+
+def test_each_provider_has_its_own_key(run, password_store):
+    providers = [llm_providers.PROVIDERS[n] for n in ("claude", "chatgpt", "grok")]
+    for p in providers:
+        run.llm.save_key(p, f"{p.name}-key")
+    assert [llm_keys.find_key(p)[0] for p in providers] == ["claude-key", "chatgpt-key", "grok-key"]
+    llm_keys.remove_key(providers[1])
+    assert [llm_keys.find_key(p)[0] for p in providers] == ["claude-key", None, "grok-key"]
+
+
+def test_a_new_key_starts_a_new_conversation(run, fake_llm):
+    run.llm.set(provider="fake")
+    fake_llm.answers = ["Hello."]
+    ask(run)
+    run.llm.save_key(llm_providers.PROVIDERS["grok"], "abc")
+    assert run.llm.turns
+    run.llm.save_key(fake_llm, "abc")
+    assert not run.llm.turns and not run.llm.events
+
+
+# ---------------------------------------------------------------- opening a file by its name
+
+SEARCH = '''found = {}
+for folder in {"", "data/", "~/", "~/Documents/", "~/Downloads/", "~/Desktop/"}
+  for ending in {".flytable", ".csv", ".tsv", ".txt"}
+    path = join_text(folder, "clinic_visits", ending)
+    if file_exists(path) = 1
+      found = join_lists(found, path)
+    end
+  end
+end
+if size(found) = 0
+  stop("No clinic_visits file was found in the places searched.")
+end
+if size(found) > 1
+  print(found)
+  stop("More than one clinic_visits file was found.")
+end
+clinic_visits = open(found[1])
+print(clinic_visits)'''
+FIND = '''found = find_files("clinic_visits")
+print(found)
+if size(found) = 0
+  stop("No file was found.")
+end
+clinic_visits = open(found[1])'''
+
+
+@pytest.fixture
+def dropbox(tmp_path, monkeypatch):
+    """A home folder like a Mac's, with a file deep inside Dropbox."""
+    home = tmp_path / "home"
+    folder = home / "Library" / "CloudStorage" / "Dropbox" / "Research" / "Visits" / "files-to-open"
+    folder.mkdir(parents=True)
+    (folder / "clinic_visits.csv").write_text("Patient ID,Age\n00001,22\n00002,20\n")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.chdir(home)
+    return folder
+
+
+@pytest.mark.parametrize("name", ["claude", "chatgpt", "grok"])
+def test_opening_a_file_by_its_name(run, dropbox, monkeypatch, name):
+    """A conversation that a person had: the second step failed inside Fly, and then nothing more could be asked."""
+    provider = llm_providers.PROVIDERS[name]
+    monkeypatch.setenv(provider.key_variable, "test-key")
+    s = HTTPServer(("127.0.0.1", 0), Anthropic if name == "claude" else Responses)
+    s.requests, s.answers, number = [], [], iter("abcdef")
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    address = f"http://127.0.0.1:{s.server_address[1]}"
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", address)
+    monkeypatch.setenv("OPENAI_BASE_URL", address + "/v1")
+    monkeypatch.setattr(llm_providers.PROVIDERS["grok"], "address", address + "/v1")
+
+    def step(script):
+        if name != "claude":
+            return response({**calls(script), "call_id": next(number)})
+        return 200, ([{"type": "tool_use", "id": next(number), "name": "run_fly_script", "input": {"purpose": "", "script": script}}], "tool_use")
+
+    def reply(text):
+        return response(says(text)) if name != "claude" else (200, ([{"type": "text", "text": text}], "end_turn"))
+    s.answers = [step('print(list_files("~/*clinic_visits*"))'), step(SEARCH), reply("No file was found. Which folder is it in?"),
+                 step(FIND), reply("It is open."), step('clinic_visits.graph("Age")'), reply("Here it is.")]
+    run.llm.set(provider=name)
+    try:
+        assert ask(run, "open the clinic_visits data file") == "No file was found. Which folder is it in?"
+        assert "No clinic_visits file was found in the places searched." in json.dumps(s.requests[-1][1])
+        assert ask(run, "it is in the Dropbox folders, under Research") == "It is open."
+        assert ask(run, "make a graph of the data that is informative") == "Here it is."
+    finally:
+        s.shutdown()
+        s.server_close()
+    assert [e["state"] for e in steps(run)] == ["done", "failed", "done", "done"] and steps(run)[-1]["graph"]
+    assert [t.name for t in run.workspace.tables] == ["penguins", "clinic_visits"]
+    sent = json.dumps([body for _, body, *_ in s.requests])
+    assert "files-to-open" not in sent and "00001" not in sent  # only names of tables and columns are shared
+    for _, body, *_ in s.requests:  # a result comes straight after each call
+        items = [x for m in body.get("messages", ()) for x in (m["content"] if isinstance(m["content"], list) else [])] or body.get("input", [])
+        asked = [x.get("call_id") or x.get("id") for x in items if x.get("type") in ("tool_use", "function_call")]
+        got = [x.get("call_id") or x.get("tool_use_id") for x in items if x.get("type") in ("tool_result", "function_call_output")]
+        assert asked == got

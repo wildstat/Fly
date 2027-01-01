@@ -637,6 +637,19 @@ The files that match a pattern, as a list in alphabetical order.
 | --- | --- |
 | `pattern` | A file name in which * stands for anything, such as "data/*.csv". |
 
+### find_files
+
+`find_files(name, folder: missing)`
+
+The data files with a name, wherever they are, as a list. The list is empty if there are none.
+
+Capitals, spaces, _ and - make no difference, and the ending can be left out. If no name fits, files whose names contain it are given.
+
+| Setting | Meaning |
+| --- | --- |
+| `name` | The name of the file, or part of it, such as "clinic visits". |
+| `folder` (optional) | The folder to look in, with every folder inside it. Left out, Fly looks where a file was last opened, then in the current folder, Desktop, Documents, Downloads, cloud folders such as Dropbox, and the rest of the home folder. It stops at the first place that has the file. |
+
 ### file_exists
 
 `file_exists(path)`
@@ -671,7 +684,7 @@ Save the script that repeats everything done to the open tables so far.
 
 `ask_llm(request, without_asking: false)`
 
-Tell an LLM, such as Claude, what to do. Gives back its answer as text.
+Tell an LLM, such as Claude, ChatGPT or Grok, what to do. Gives back its answer as text.
 
 The LLM works by running steps in the Fly language on the open tables. It remembers what was said earlier in the conversation. Steps that save a file, run a script file, or close or replace a table need your agreement. The window and the terminal ask for it. In a script that nobody is watching they are refused, unless without_asking is true.
 
@@ -682,17 +695,16 @@ The LLM works by running steps in the Fly language on the open tables. It rememb
 
 ### set_llm
 
-`set_llm(provider: missing, model: missing, connect_with: missing, share: missing, ask_first: missing, remember: false)`
+`set_llm(provider: missing, model: missing, share: missing, ask_first: missing, remember: false)`
 
 Choose the LLM, what it can see, and when it asks first. Anything left out stays as it is.
 
-Changing the provider, the model, how to connect or what is shared starts a new conversation.
+Changing the provider, the model or what is shared starts a new conversation.
 
 | Setting | Meaning |
 | --- | --- |
-| `provider` (optional) | The company's LLM to use. "claude" is Claude from Anthropic. "company_claude" is Claude from your company's own service. |
+| `provider` (optional) | The company's LLM to use. This is "claude", "chatgpt" or "grok". |
 | `model` (optional) | The model, such as "claude-opus-5-6". Left out, a new provider's usual one. |
-| `connect_with` (optional) | "key" uses the key from set_llm_key. "sign_in" uses the sign-in from sign_in_llm. |
 | `share` (optional) | "names" sends the names and settings of tables and columns, and numbers of rows. "results" also sends everything that the LLM's steps show, which can include your data. |
 | `ask_first` (optional) | "saving" asks before a step that saves a file, runs a script file, or closes or replaces a table. "every_step" asks before every step. |
 | `remember` (optional) | Whether to use these choices the next time Fly starts too. |
@@ -703,55 +715,11 @@ Changing the provider, the model, how to connect or what is shared starts a new 
 
 Type in the key for an LLM provider. It works only in the terminal, so that keys are never written in scripts.
 
-The key is kept in the computer's password store, and used from then on. An empty key removes the one that was kept.
+The key is saved in Keychain on a Mac, Credential Manager on Windows, or the keyring on Linux. An empty key removes the one that was saved.
 
 | Setting | Meaning |
 | --- | --- |
 | `provider` (optional) | The provider that the key is for. |
-
-### set_llm_service
-
-`set_llm_service(address: missing, key_header: missing, token_script: missing, script_variables: missing, models: missing)`
-
-Say where your company's own Claude service is and how to reach it. Anything left out stays as it is.
-
-It works in the terminal, and asks you to agree, because your key is sent to this address. The settings are kept on this computer. Choose the service with set_llm("company_claude"), and save its key with set_llm_key("company_claude").
-
-| Setting | Meaning |
-| --- | --- |
-| `address` (optional) | Where the service is, starting with https://. |
-| `key_header` (optional) | The name of the header that carries your key. "" sends the key as Anthropic's own service takes it. |
-| `token_script` (optional) | A Python script on this computer that prints a token, for a service that needs one with each request. "" for none. |
-| `script_variables` (optional) | Environment variables for that script, as text: "NAME=value, OTHER=value". |
-| `models` (optional) | The names of the service's models, as text with commas between them. The first is the usual one. |
-
-### llm_service
-
-`llm_service()`
-
-The settings of your company's own Claude service, as a map.
-
-### sign_in_llm
-
-`sign_in_llm(provider: "claude")`
-
-Sign in to an LLM provider in the browser, in place of using a key. It works only in the terminal, as a person must do it.
-
-For Claude, sign in to the Claude Console organization that is to pay. A Claude subscription can't be used. The sign-in is used from then on.
-
-| Setting | Meaning |
-| --- | --- |
-| `provider` (optional) | The provider to sign in to. |
-
-### sign_out_llm
-
-`sign_out_llm(provider: "claude")`
-
-End a sign-in that was made with sign_in_llm or in the window.
-
-| Setting | Meaning |
-| --- | --- |
-| `provider` (optional) | The provider to sign out of. |
 
 ### start_llm_conversation
 
@@ -763,7 +731,7 @@ Start a new conversation, so that the LLM forgets what was said before.
 
 `llm_settings()`
 
-The provider, the model, how it is connected to, what is shared and when the LLM asks first, as a map.
+The provider, the model, what is shared and when the LLM asks first, as a map.
 
 ### llm_sent
 

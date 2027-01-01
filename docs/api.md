@@ -41,8 +41,8 @@ variable.
 ### LLM
 
 These let a program [use an LLM](llm.md) as the window does. Each answers with everything about the conversation: the
-choices, `state` ("ready", "working" or "waiting"), where the `key` is kept but never the key itself, and `events`, which
-holds each request, step, reply and problem.
+choices, `state` ("ready", "working" or "waiting"), where the `key` is kept but never the key itself, `key_note`, which says
+that in words, and `events`, which holds each request, step, reply and problem.
 
 | Request | Does |
 | --- | --- |
@@ -51,12 +51,8 @@ holds each request, step, reply and problem.
 | `POST /api/llm/answer` | Agree to a step that is waiting, or don't: `{"step": 2, "agree": true}`, with the `number` of the step |
 | `POST /api/llm/stop` | Stop |
 | `POST /api/llm/new` | Start a new conversation |
-| `POST /api/llm/settings` | Change `provider`, `model`, `connect_with`, `share` or `ask_first` |
+| `POST /api/llm/settings` | Change `provider`, `model`, `share` or `ask_first` |
 | `POST /api/llm/key` | Save a key: `{"provider": "claude", "key": "..."}`. An empty key removes it |
-| `POST /api/llm/service` | Say how to reach a company's own service: `{"provider": "company_claude", "address": "https://..."}`, with `key_header`, `token_script`, `script_variables` and `models` if needed. `service` in `GET /api/llm` has the present ones |
-| `POST /api/llm/sign_in` | Open the browser for signing in: `{"provider": "claude"}`. Answers at once. Look at `sign_in` in `GET /api/llm` until its `state` is "signed_in", or its `problem` says why not |
-| `POST /api/llm/cancel_sign_in` | Stop waiting for the person to sign in |
-| `POST /api/llm/sign_out` | End the sign-in |
 | `GET /api/llm/sent` | Everything sent to the provider, as `text` |
 
 ### Answers

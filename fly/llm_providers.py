@@ -4,11 +4,10 @@ To add one, write a subclass of Provider and put it in PROVIDERS. Nothing else
 in Fly needs to change: the window, the language and the web API all read this list.
 """
 
+import json
 from dataclasses import dataclass, field
 
 from .errors import StatError
-from .llm_service import CompanyService
-from .llm_sign_in import ClaudeSignIn
 
 
 @dataclass(frozen=True)
@@ -57,14 +56,11 @@ class Provider:
     company = ""  # who receives what is sent
     key_variable = ""  # the environment variable that can hold a key
     key_page = ""  # where to get a key
-    sign_in = None  # for signing in without a key, where the company allows it: see llm_sign_in.py
-    models = ()  # the first is the usual one. If there are none, the person writes a name
-    service = None  # what the person has to say about where the service is: see llm_service.py
+    models = ()  # the first is the usual one
 
     def reply(self, key, model, instructions, tools, turns, stopped):
         """Send the conversation and return the LLM's Turn.
 
-        key is None if the person chose to connect by signing in.
         tools is a list of {"name", "description", "settings"}, with settings as a JSON schema.
         stopped() becomes true when the person no longer wants the answer. Raise StatError for any problem.
         """
@@ -77,7 +73,6 @@ class Claude(Provider):
     company = "Anthropic"
     key_variable = "ANTHROPIC_API_KEY"
     key_page = "https://platform.claude.com/settings/keys"
-    sign_in = ClaudeSignIn()
     models = (Model("claude-opus-5-6", "Opus 5.6", "Best for most work"),
               Model("claude-sonnet-5-6", "Sonnet 5.6", "Costs less"),
               Model("claude-haiku-5-5", "Haiku 5.5", "Costs least, for simple requests"),
@@ -85,56 +80,40 @@ class Claude(Provider):
     # If one of these declines by mistake, Anthropic passes the request to another Claude model.
     FALLBACK = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2")
     MOST_WORDS = 32_000  # the most tokens in one reply
-    NOT_ACCEPTED = "Anthropic did not accept the key. Check it, or make a new one."
-    ENDED = "The sign-in to Anthropic has ended. Sign in again."
 
     def reply(self, key, model, instructions, tools, turns, stopped):
         import anthropic
-        from anthropic.lib.credentials import WorkloadIdentityError
-        access = "key" if key else "sign-in"
-        they = self.company[0].upper() + self.company[1:]
-        request = {"model": model, "max_tokens": self.MOST_WORDS, "messages": [self.message(t) for t in turns],
-                   "tools": [{"name": t["name"], "description": t["description"], "input_schema": t["settings"]} for t in tools]}
+        extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"} if model in self.FALLBACK else {}
         try:
-            with self.client(key) as client, self.stream(client, instructions, request) as stream:
+            with anthropic.Anthropic(api_key=key) as client, client.beta.messages.stream(
+                    model=model, max_tokens=self.MOST_WORDS, system=instructions, cache_control={"type": "ephemeral"},
+                    tools=[{"name": t["name"], "description": t["description"], "input_schema": t["settings"]} for t in tools],
+                    messages=[self.message(t) for t in turns], **extra) as stream:
                 for _ in stream:
                     if stopped():
                         raise StatError("Stopped.")
                 answer = stream.get_final_message()
         except anthropic.AuthenticationError:
-            raise StatError(self.NOT_ACCEPTED if key else self.ENDED) from None
+            raise StatError("Anthropic did not accept the key. Check it, or make a new one.") from None
         except anthropic.PermissionDeniedError as e:
-            raise StatError(f"This {access} is not allowed to do that. {they} says: {self.reason(e)}") from None
+            raise StatError(f"This key is not allowed to do that. Anthropic says: {self.reason(e)}") from None
         except anthropic.NotFoundError:
-            raise StatError(f'{they} has no model called "{model}" that this {access} can use.') from None
+            raise StatError(f'Anthropic has no model called "{model}" that this key can use.') from None
         except anthropic.RateLimitError:
-            raise StatError(f"{they} says this {access} has reached its limit for now. Wait a little and try again.") from None
+            raise StatError("Anthropic says this key has reached its limit for now. Wait a little and try again.") from None
         except anthropic.APIStatusError as e:
             if e.status_code >= 500:
-                raise StatError(f"{they} is having a problem. Try again in a few minutes.") from None
-            raise StatError(f"{they} could not use the request. It says: {self.reason(e)}") from None
+                raise StatError("Anthropic is having a problem. Try again in a few minutes.") from None
+            raise StatError(f"Anthropic could not use the request. It says: {self.reason(e)}") from None
         except anthropic.APIConnectionError:
-            raise StatError(f"Can't reach {self.company}. Check the connection.") from None
-        except (anthropic.CredentialsError, WorkloadIdentityError) as e:  # the sign-in is not there, or can't be renewed
-            if (getattr(e, "status_code", None) or 0) >= 500:
-                raise StatError(f"{they} is having a problem. Try again in a few minutes.") from None
-            raise StatError(self.ENDED) from None
+            raise StatError("Can't reach Anthropic. Check the internet connection.") from None
         except anthropic.AnthropicError as e:
-            raise StatError(f"The conversation with {self.company} failed ({type(e).__name__}). Try again.") from None
+            raise StatError(f"The conversation with Anthropic failed ({type(e).__name__}). Try again.") from None
         except ValueError as e:
             if isinstance(e, StatError):
                 raise
             raise StatError("Claude's answer could not be read. Try again.") from None
         return self.turn(answer)
-
-    def stream(self, client, instructions, request):
-        extra = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"} if request["model"] in self.FALLBACK else {}
-        return client.beta.messages.stream(**request, system=instructions, cache_control={"type": "ephemeral"}, **extra)
-
-    def client(self, key):
-        """Both ways are named outright, so a key or sign-in that belongs to other software is never used by chance."""
-        import anthropic
-        return anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic(config=self.sign_in.config())
 
     @staticmethod
     def message(turn):
@@ -167,28 +146,137 @@ class Claude(Provider):
         return str(inner.get("message") if isinstance(inner, dict) else "") or f"error {error.status_code}"
 
 
-class CompanyClaude(Claude):
-    """Claude from a service that the person's own company runs. Where it is and how to reach it are settings, never part of Fly."""
+class ResponsesProvider(Provider):
+    """A company whose LLMs answer through the Responses API, which OpenAI made and others offer too."""
 
-    name = "company_claude"
-    title = "Claude"
-    company = "your company's service"
-    key_variable = "COMPANY_LLM_KEY"
-    key_page = ""
-    sign_in = None
-    service = CompanyService()
-    NOT_ACCEPTED = "Your company's service did not accept the key or the token. Check the key and the service's settings."
+    address = None  # where the company answers, if it is not OpenAI
+    MOST_WORDS = 32_000  # the most tokens in one reply
+
+    def reply(self, key, model, instructions, tools, turns, stopped):
+        import openai
+        answer = None
+        try:
+            with self.client(key) as client, client.responses.create(
+                    model=model, max_output_tokens=self.MOST_WORDS, instructions=instructions, stream=True,
+                    # The company is told not to keep the conversation, so all of it is sent each time, with what the LLM thought
+                    store=False, include=["reasoning.encrypted_content"],
+                    tools=[{"type": "function", "name": t["name"], "description": t["description"], "parameters": t["settings"]}
+                           for t in tools],
+                    input=[item for t in turns for item in self.items(t)]) as stream:
+                for event in stream:
+                    if stopped():
+                        raise StatError("Stopped.")
+                    if event.type in ("response.completed", "response.incomplete", "response.failed"):
+                        answer = event.response
+        except openai.AuthenticationError:
+            raise StatError(self.bad_key) from None
+        except openai.PermissionDeniedError as e:
+            raise StatError(f"This key is not allowed to do that. {self.company} says: {self.reason(e)}") from None
+        except openai.NotFoundError:
+            raise StatError(f'{self.company} has no model called "{model}" that this key can use.') from None
+        except openai.RateLimitError as e:  # also when there is no credit left, which waiting does not help
+            raise StatError(f"{self.company} says this key has reached its limit: {self.reason(e)}") from None
+        except openai.APIStatusError as e:
+            if e.status_code >= 500:
+                raise StatError(f"{self.company} is having a problem. Try again in a few minutes.") from None
+            if "incorrect api key" in self.reason(e).lower():  # Grok's service sends this as an ordinary problem
+                raise StatError(self.bad_key) from None
+            if e.code == "context_length_exceeded":
+                raise StatError("This conversation is too long for the model. Start a new conversation.") from None
+            raise StatError(f"{self.company} could not use the request. It says: {self.reason(e)}") from None
+        except openai.APIConnectionError:
+            raise StatError(f"Can't reach {self.company}. Check the internet connection.") from None
+        except openai.APIError as e:  # a problem that came up during the answer
+            raise StatError(f"{self.title} could not finish. {self.company} says: {self.reason(e)}") from None
+        except openai.OpenAIError as e:
+            raise StatError(f"The conversation with {self.company} failed ({type(e).__name__}). Try again.") from None
+        except ValueError as e:
+            if isinstance(e, StatError):
+                raise
+            raise StatError(f"{self.title}'s answer could not be read. Try again.") from None
+        return self.turn(answer)
 
     @property
-    def models(self):
-        return tuple(Model(name, name, "From your company's service") for name in self.service.model_names)
+    def bad_key(self):
+        return f"{self.company} did not accept the key. Check it, or make a new one."
 
     def client(self, key):
-        return self.service.client(key)
+        import openai
+        if not self.address:
+            return openai.OpenAI(api_key=key)
+        client = openai.OpenAI(api_key=key, base_url=self.address)
+        # OpenAI's package adds these from the computer's environment. They are for OpenAI, and may be secret.
+        client.organization = client.project = None
+        client._custom_headers = {}
+        return client
 
-    def stream(self, client, instructions, request):
-        """Only what every such service can be expected to have: nothing that Anthropic calls beta."""
-        return client.messages.stream(**request, system=[{"type": "text", "text": instructions, "cache_control": {"type": "ephemeral"}}])
+    @staticmethod
+    def items(turn):
+        """A turn, as the items that the company takes. The LLM's own are given back just as they came."""
+        if turn.who == "llm":
+            return turn.raw
+        if turn.who == "tools":
+            return [{"type": "function_call_output", "call_id": r.id, "output": f"This failed. {r.text}" if r.failed else r.text}
+                    for r in turn.results]
+        return [{"role": "user", "content": turn.text}]
+
+    def turn(self, answer):
+        """Only a finished answer is used. Any other may hold half a script."""
+        if answer is None:
+            raise StatError(f"{self.title} stopped before it had finished. Try again.")
+        if answer.status == "failed":
+            raise StatError(f"{self.title} could not finish. {self.company} says: {answer.error.message if answer.error else 'nothing'}")
+        if answer.status != "completed":
+            why = answer.incomplete_details.reason if answer.incomplete_details else answer.status
+            if why == "max_output_tokens":
+                raise StatError(f"{self.title}'s answer was too long to finish. Ask for less at a time.")
+            if why == "content_filter":
+                raise StatError(self.declined)
+            raise StatError(f"{self.title} stopped early ({why}). Try again.")
+        said = [part for item in answer.output if item.type == "message" for part in item.content]
+        if any(part.type == "refusal" for part in said):
+            raise StatError(self.declined)
+        text = "\n".join(part.text for part in said if part.type == "output_text" and part.text.strip())
+        try:
+            calls = tuple(Call(item.call_id, item.name, json.loads(item.arguments))
+                          for item in answer.output if item.type == "function_call")
+        except ValueError:
+            raise StatError(f"{self.title}'s answer could not be read. Try again.") from None
+        return Turn("llm", text, calls=calls, raw=[item.to_dict() for item in answer.output])
+
+    @property
+    def declined(self):
+        return f"{self.title} declined this request. Try asking in another way, or start a new conversation."
+
+    @staticmethod
+    def reason(error):
+        """What the company says is wrong: some send {"error": {"message": ...}}, and some {"error": ...}."""
+        body = error.body
+        said = body.get("message") or body.get("error") if isinstance(body, dict) else body
+        return str(said or f"error {getattr(error, 'status_code', '')}".strip())
 
 
-PROVIDERS = {p.name: p for p in (Claude(), CompanyClaude())}
+class ChatGPT(ResponsesProvider):
+    name = "chatgpt"
+    title = "ChatGPT"
+    company = "OpenAI"
+    key_variable = "OPENAI_API_KEY"
+    key_page = "https://platform.openai.com/settings/organization/api-keys"
+    models = (Model("gpt-6.2-sol", "GPT-6.2 Sol", "Best for most work"),
+              Model("gpt-6.1-terra", "GPT-6.1 Terra", "Costs less"),
+              Model("gpt-6-luna", "GPT-6 Luna", "Costs least, for simple requests"),
+              Model("gpt-6.3-astra", "GPT-6.3 Astra", "Most capable, and costs most"))
+
+
+class Grok(ResponsesProvider):
+    name = "grok"
+    title = "Grok"
+    company = "SpaceXSI"  # called xAI until 2026
+    key_variable = "XAI_API_KEY"
+    key_page = "https://console.x.ai/team/default/api-keys"
+    address = "https://api.grok.com/v1"
+    models = (Model("grok-4.7", "Grok 4.7", "Best for most work"),
+              Model("grok-4.3", "Grok 4.3", "Costs less"))
+
+
+PROVIDERS = {p.name: p for p in (Claude(), ChatGPT(), Grok())}

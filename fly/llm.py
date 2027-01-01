@@ -7,8 +7,6 @@ everything it does is in the script that Fly keeps.
     Conversation  what was said and done, and the choices about it
     llm_providers how to talk to each company's LLMs
     llm_keys      where the keys are kept
-    llm_sign_in   signing in without a key
-    llm_service   where a company's own service is
 """
 
 import copy
@@ -32,7 +30,6 @@ SHARE = {"names": "Names only: of tables and columns, with their settings and th
          "results": "Names, and everything its scripts show, which can include your data"}
 ASK_FIRST = {"saving": "Before saving a file, running a script file, or closing or replacing a table",
              "every_step": "Before every step"}
-CONNECT_WITH = {"key": "With a key, which the provider charges for", "sign_in": "By signing in to the provider in the browser"}
 MAX_STEPS = 40  # in answer to one request
 MAX_OUTPUT = 20_000  # characters of a step's output that are sent or shown
 MAX_COLUMNS = 300  # columns described for each table
@@ -42,8 +39,7 @@ TOOL = {"name": "run_fly_script",
         "settings": {"type": "object", "additionalProperties": False, "required": ["purpose", "script"], "properties": {
             "purpose": {"type": "string", "description": "What this script does, in one short sentence for the person."},
             "script": {"type": "string", "description": "The script, with one step on each line."}}}}
-LLM_FUNCTIONS = ("ask_llm", "set_llm", "set_llm_key", "sign_in_llm", "sign_out_llm", "set_llm_service", "llm_service",
-                 "start_llm_conversation", "llm_settings", "llm_sent")
+LLM_FUNCTIONS = ("ask_llm", "set_llm", "set_llm_key", "start_llm_conversation", "llm_settings", "llm_sent")
 
 
 def instructions(share):
@@ -131,6 +127,7 @@ def reasons_to_ask(steps, interpreter):
 
 
 _ABOUT_NAMES = re.compile(
+    r"Something went wrong inside Fly |Looking for |There is no folder |"
     r"There is no (column|command|function|help|open table) |There is already a |Nothing is called |There are two columns |A table has no |"
     r"\w+ (has no setting|needs the name|is a (table )?command|has no named)|\w+: .* Its settings are")
 
@@ -138,6 +135,8 @@ _ABOUT_NAMES = re.compile(
 def error_for_llm(error, known, share):
     """An error in words that hold no data, unless results are shared. known is text that the LLM has seen already."""
     message, line = getattr(error, "message", str(error)), getattr(error, "line", None)
+    if message in re.findall(r'\bstop\("([^"]*)"\)', known):  # the LLM's own words
+        return str(error)
     if share == "results" or isinstance(error, language.Incomplete) or (
             _ABOUT_NAMES.match(message) and all(x in known for x in re.findall(r'"([^"]*)"', message))):
         return str(error)
@@ -176,9 +175,12 @@ class Conversation:
         self.stopping = False
         self._answered, self._answer, self._asked = threading.Event(), False, None
         saved = read_settings().get("llm")
-        self.settings = {"provider": next(iter(PROVIDERS)), "model": None, "connect_with": "key", "share": "names", "ask_first": "saving"}
+        self.settings = {"provider": next(iter(PROVIDERS)), "model": None, "share": "names", "ask_first": "saving"}
+        saved = {k: x for k, x in saved.items() if k in self.settings} if isinstance(saved, dict) else {}
+        if saved.get("provider") not in (None, *PROVIDERS):  # another version of Fly has it. The other choices still hold.
+            saved = {k: x for k, x in saved.items() if k not in ("provider", "model")}
         try:
-            self.change(**{k: x for k, x in saved.items() if k in self.settings and x != ""} if isinstance(saved, dict) else {})
+            self.change(**saved)
         except StatError:  # the file was damaged, or is from another version of Fly
             self.change()
         self._clear()
@@ -192,7 +194,7 @@ class Conversation:
     def provider(self):
         return PROVIDERS[self.settings["provider"]]
 
-    def change(self, provider=None, model=None, connect_with=None, share=None, ask_first=None):
+    def change(self, provider=None, model=None, share=None, ask_first=None):
         new = dict(self.settings)
         if provider is not None:
             new["provider"] = choose(provider, PROVIDERS, "provider")
@@ -203,14 +205,7 @@ class Conversation:
             if not re.fullmatch(r"[\w.:@/\-]{1,200}", model):
                 raise StatError('Give the model by its name, such as "claude-opus-5-6".')
             new["model"] = model
-        models = PROVIDERS[new["provider"]].models
-        new["model"] = new["model"] or (models[0].name if models else "")
-        if connect_with is not None:
-            new["connect_with"] = choose(connect_with, CONNECT_WITH, "way to connect")
-        if new["connect_with"] == "sign_in" and not PROVIDERS[new["provider"]].sign_in:
-            if connect_with is not None:
-                raise StatError(f'{PROVIDERS[new["provider"]].title} can be used only with a key.')
-            new["connect_with"] = "key"
+        new["model"] = new["model"] or PROVIDERS[new["provider"]].models[0].name
         if share is not None:
             new["share"] = choose(share, SHARE, "choice of what to share")
         if ask_first is not None:
@@ -222,62 +217,18 @@ class Conversation:
         with self._alone():
             before = self.settings
             self.change(**choices)
-            if any(before[k] != self.settings[k] for k in ("provider", "model", "connect_with", "share")):
+            if any(before[k] != self.settings[k] for k in ("provider", "model", "share")):
                 self._clear()
             if self.remember if remember is None else remember:
                 write_setting("llm", self.settings)
-
-    def _connect(self, provider, how):
-        """Use a key that was just saved, or a sign-in that was just made. It is remembered, as the key or sign-in is."""
-        if provider is self.provider:
-            changed = self.settings["connect_with"] != how
-            self.change(connect_with=how)
-            saved = read_settings().get("llm")
-            write_setting("llm", {**(saved if isinstance(saved, dict) else self.settings), "connect_with": how})
-            if changed or how == "sign_in":  # what one account's LLM thought can't be sent to another
-                self._clear()
 
     def save_key(self, provider, key):
         """Keep a key and use it. Returns where it is kept."""
         with self._alone():
             where = llm_keys.save_key(provider, key)
-            self._connect(provider, "key")
-            return where
-
-    def sign_in(self, provider, wait=False):
-        """Sign in to a provider in the browser, and use that."""
-        if not provider.sign_in:
-            raise StatError(f"{provider.title} can be used only with a key.")
-
-        def done():
-            with self._alone():
-                self._connect(provider, "sign_in")
-        with self._alone():
-            if not wait:
-                return provider.sign_in.start(done)
-            provider.sign_in.sign_in_from_terminal()
-        done()
-
-    def set_service(self, provider, **changes):
-        """Say where a company's own service is. Whoever answers there gets the key, so an LLM or a script can't do this alone."""
-        if not provider.service:
-            raise StatError(f"{provider.title} from {provider.company} has no such settings.")
-        with self._alone():
-            offered = [m.name for m in provider.models]
-            provider.service.change(**changes)
-            if provider is self.provider:
-                now = [m.name for m in provider.models]
-                if now and (not self.settings["model"] or self.settings["model"] in offered and self.settings["model"] not in now):
-                    self.change(model=now[0])
-                    if self.remember:
-                        write_setting("llm", self.settings)
+            if provider is self.provider:  # what one account's LLM thought can't be sent to another
                 self._clear()
-
-    def sign_out(self, provider):
-        if not provider.sign_in:
-            raise StatError(f"{provider.title} can be used only with a key.")
-        with self._alone():
-            provider.sign_in.sign_out()
+            return where
 
     def start_again(self):
         with self._alone():
@@ -299,10 +250,9 @@ class Conversation:
 
     def describe(self):
         """Everything the window shows about the LLM. The key itself is never included."""
+        where = llm_keys.find_key(self.provider)[1]
         return {**self.settings, "state": self.state, "stopping": self.stopping and self._working.locked(),
-                "key": llm_keys.find_key(self.provider)[1],
-                "service": self.provider.service and self.provider.service.settings,
-                "sign_in": self.provider.sign_in and self.provider.sign_in.describe(), "events": copy.deepcopy(self.events),
+                "key": where, "key_note": llm_keys.key_note(self.provider, where), "events": copy.deepcopy(self.events),
                 "providers": [{"name": p.name, "title": p.title, "company": p.company, "key_page": p.key_page,
                                "key_variable": p.key_variable, "models": [vars(m) for m in p.models]} for p in PROVIDERS.values()]}
 
@@ -348,21 +298,10 @@ class Conversation:
     def _check(self, request):
         if not isinstance(request, str) or not request.strip():
             raise StatError("Write what you want the LLM to do first.")
-        p = self.provider
-        if p.service and not p.service.settings["address"]:
-            raise StatError("Fill in the address of your company's service in the LLM panel, or with set_llm_service in the terminal.")
-        if self.settings["connect_with"] == "sign_in":
-            if p.sign_in.describe()["state"] != "signed_in":
-                raise StatError(f'You are not signed in to {p.company}. Press "Sign in" in the LLM panel, or use sign_in_llm("{p.name}") '
-                                "in the terminal.")
-        elif not llm_keys.find_key(p)[0]:
-            where = f"Get one at {p.key_page}, then save" if p.key_page else "Save"
-            raise StatError(f"{p.title} needs a key from {p.company}. {where} it in the LLM panel "
-                            f'or with set_llm_key("{p.name}") in the terminal.' + (
-                                " You can also sign in instead." if p.sign_in else ""))
-
-        if not self.settings["model"]:
-            raise StatError("Write the name of a model first, in the LLM panel or with set_llm.")
+        if not llm_keys.find_key(self.provider)[0]:
+            p = self.provider
+            raise StatError(f"{p.title} needs a key from {p.company}. Get one at {p.key_page}, then save it in the LLM panel "
+                            f'or with set_llm_key("{p.name}") in the terminal.')
 
     def _work(self, request, approve, tell, forward, echo, inside):
         stopped = lambda: self.stopping or inside and self.interpreter.cancelled
@@ -386,14 +325,16 @@ class Conversation:
                     return answer
                 if turn.text:
                     self.events.append({"kind": "reply", "text": turn.text})
-                results = []
-                for call in turn.calls:
-                    text, failed = ("The person stopped this before it ran.", True) if stopped() else \
-                        self._step(call, approve, tell, forward, echo, inside)
-                    results.append(Result(call.id, text, failed))
-                with self.lock:
-                    results[-1] = Result(results[-1].id, self._with_tables(results[-1].text), results[-1].failed)
-                self._say(Turn("tools", results=tuple(results)))
+                results = {c.id: Result(c.id, "The person stopped this before it ran.", True) for c in turn.calls}
+                try:
+                    for call in turn.calls:
+                        if not stopped():
+                            results[call.id] = Result(call.id, "This was cut short, so it may not have finished.", True)
+                            results[call.id] = Result(call.id, *self._step(call, approve, tell, forward, echo, inside))
+                    with self.lock:
+                        results[call.id] = Result(call.id, self._with_tables(results[call.id].text), results[call.id].failed)
+                finally:  # whatever happened, each call gets a result: no provider goes on with a conversation that lacks one
+                    self._say(Turn("tools", results=tuple(results.values())))
                 if stopped():
                     raise language.Stopped()
             raise StatError(f"{self.provider.title} has run {MAX_STEPS} steps without finishing. Ask it to carry on if that is right.")
@@ -423,11 +364,9 @@ class Conversation:
         """Ask the provider in another thread, so that Stop works at once however slow the network is."""
         self._note_sent()
         done, given_up = queue.Queue(), threading.Event()
-        key = None
-        if self.settings["connect_with"] == "key":
-            key = llm_keys.find_key(self.provider)[0]
-            if not key:
-                raise StatError(f"The key for {self.provider.title} was removed.")
+        key = llm_keys.find_key(self.provider)[0]
+        if not key:  # without one, the provider's software would look for another program's way in
+            raise StatError(f"The key for {self.provider.title} was removed.")
         provider, model, turns = self.provider, self.settings["model"], list(self.turns)
         told = instructions(self.settings["share"])
 
@@ -471,6 +410,19 @@ class Conversation:
                 "script": script.strip("\n"), "output": "", "error": None, "graph": None, "analysis": None, "new_tables": [],
                 "state": "running", "reasons": []}
         self.events.append(step)
+        try:
+            return self._try_step(step, script, approve, tell, forward, echo, inside)
+        except (StatError, language.Stopped):
+            step.update(state="failed", error="Stopped.")
+            raise
+        except Exception as e:  # a mistake in Fly. The LLM can go on, perhaps in another way.
+            step.update(state="failed", error=f"Something went wrong inside Fly ({type(e).__name__}).")
+            return f"{step['error']} Some of the script may have been done.", True
+        except BaseException:
+            step.update(state="failed", error="Stopped.")
+            raise
+
+    def _try_step(self, step, script, approve, tell, forward, echo, inside):
         try:
             steps = language.parse(script)
         except StatError as e:

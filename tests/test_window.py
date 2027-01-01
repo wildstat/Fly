@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 import fly
+from fly import llm_keys
 from fly.commands import COMMANDS
 
 playwright = pytest.importorskip("playwright.sync_api")
@@ -851,64 +852,23 @@ def test_llm_panel_choices(page, llm, server, password_store):
     for label in ("Small", "Names and results", "Before every step"):
         press(page, label, "#llm")
         expect(page.locator("#llm").get_by_role("button", name=label, exact=True)).to_have_attribute("aria-pressed", "true")
-    assert server.session.llm.settings == {"provider": "fake", "model": "fake-small", "connect_with": "key", "share": "results", "ask_first": "every_step"}
+    assert server.session.llm.settings == {"provider": "fake", "model": "fake-small", "share": "results", "ask_first": "every_step"}
     page.fill("#llm-model", "fake-new")
     press(page, "Use", "#llm")
     expect(page.locator("#llm").get_by_role("button", name="fake-new")).to_be_visible()
     press(page, "Claude (Anthropic)", "#llm")
-    expect(page.locator("#llm-key-state")).to_contain_text("No key is saved")
+    expect(page.locator("#llm-key-state")).to_contain_text("Claude needs a key")
     request(page, "hello")
     expect(page.locator("#message")).to_contain_text("Claude needs a key from Anthropic")
     assert page.locator("#llm-key").get_attribute("type") == "password"
     page.fill("#llm-key", "secret-key")
     press(page, "Save key", "#llm")
-    expect(page.locator("#llm-key-state")).to_contain_text("password store")
+    expect(page.locator("#llm-key-state")).to_contain_text(f"Your API key is saved in {llm_keys.PLACE}. You don't need to enter it again.")
     expect(page.locator("#llm-key")).to_have_value("")
     assert list(password_store.kept.values()) == ["secret-key"] and "secret-key" not in page.content()
     press(page, "Remove key", "#llm")
-    expect(page.locator("#llm-key-state")).to_contain_text("No key is saved")
+    expect(page.locator("#llm-key-state")).to_contain_text("Claude needs a key")
     assert page.locator("select, menu, details, [role=menu], [aria-haspopup]").count() == 0
-
-
-def test_llm_panel_company_service(page, llm, server):
-    expect(page.locator("#llm-service")).to_have_count(0)
-    press(page, "Claude (your company's service)", "#llm")
-    page.fill("#llm-service-address", "example.com")
-    press(page, "Save service", "#llm")
-    expect(page.locator("#message")).to_contain_text("must start with https://")
-    expect(page.locator("#llm-service-address")).to_have_value("example.com")  # to be put right, not typed again
-    page.fill("#llm-service-address", "https://example.com/llm")
-    page.fill("#llm-service-models", "big-1, small-1")
-    press(page, "Save service", "#llm")
-    expect(page.locator("#llm").get_by_role("button", name="big-1", exact=True)).to_have_attribute("aria-pressed", "true")
-    press(page, "small-1", "#llm")
-    page.reload()
-    press(page, "LLM", "#toolbar")
-    expect(page.locator("#llm-service-address")).to_have_value("https://example.com/llm")
-    expect(page.locator("#llm").get_by_role("button", name="small-1", exact=True)).to_have_attribute("aria-pressed", "true")
-
-
-def test_llm_panel_sign_in(page, llm, ant):
-    panel, state = page.locator("#llm"), page.locator("#llm-sign-in")
-    expect(state).to_have_count(0)  # this provider has only keys
-    press(page, "Claude (Anthropic)", "#llm")
-    expect(state).to_contain_text("Not signed in")
-    ant("wait")
-    press(page, "Sign in", "#llm")
-    expect(state).to_contain_text("Finish signing in")
-    press(page, "Cancel", "#llm")
-    expect(state).to_contain_text("Not signed in")
-    ant("refuse")
-    press(page, "Sign in", "#llm")
-    expect(state).to_contain_text("access_denied")
-    ant("work")
-    press(page, "Sign in", "#llm")
-    expect(state).to_contain_text("Signed in to Example Lab as ana@example.com")
-    expect(panel.get_by_role("button", name="Sign-in", exact=True)).to_have_attribute("aria-pressed", "true")
-    press(page, "Sign out", "#llm")
-    expect(state).to_contain_text("Not signed in")
-    request(page, "hello")
-    expect(page.locator("#message")).to_contain_text("not signed in to Anthropic")
 
 
 def test_llm_text_is_never_read_as_a_page(page, llm):
@@ -916,6 +876,18 @@ def test_llm_text_is_never_read_as_a_page(page, llm):
     request(page, "<i>hi</i>")
     expect(page.locator("#llm-log .reply")).to_contain_text("<b>bold</b>")
     assert page.locator("#llm-log img, #llm-log b, #llm-log i").count() == 0
+
+
+def test_llm_panel_has_chatgpt_and_grok(page, llm, password_store):
+    for title, company, model in (("ChatGPT", "OpenAI", "GPT-6.2 Sol"), ("Grok", "SpaceXSI", "Grok 4.7")):
+        press(page, f"{title} ({company})", "#llm")
+        expect(page.locator("#llm").get_by_role("button", name=model, exact=True)).to_have_attribute("aria-pressed", "true")
+        expect(page.locator("#llm-key-state")).to_contain_text(f"{title} needs a key, and {company} charges")
+        page.fill("#llm-key", f"{title}-key")
+        press(page, "Save key", "#llm")
+        expect(page.locator("#llm-key-state")).to_contain_text(f"Your API key is saved in {llm_keys.PLACE}. You don't need to enter it again.")
+        expect(page.locator("#llm-share")).to_contain_text(f"Sent to {company}")
+    assert sorted(password_store.kept.values()) == ["ChatGPT-key", "Grok-key"]
 
 
 def test_llm_panel_stop(page, llm):
