@@ -1,0 +1,38 @@
+# Release notes
+
+What is new in each version, newest first. Each new version needs a section here. GitHub puts that section on the
+version's release page, as described in [How Fly is built](development.md#releasing-a-version).
+
+## 0.12.3
+
+**New in 0.12.3**
+
+- You can type or paste numbers with a decimal comma into a table. `1,5` is read as one and a half.
+- `1,234` could be 1234 or 1.234. Fly looks at the other values you pasted, and if they don't settle it, shows a button for each.
+  Before, it became 1234 without a word.
+- `set_cells` and `fill_cells` have a `decimal_mark` setting.
+
+**Changed since 0.12.2**
+
+- A script that puts the text `"1,234"` on its own in a column of numbers is now refused, and in an empty column it stays text.
+  Add `decimal_mark: "."` to get 1234.
+
+## 0.12.2
+
+**New in 0.12.2**
+
+- The LLM panel can use Claude, ChatGPT or Grok, each with your own API key from its company.
+- An LLM can find a data file by its name. Scripts can too, with `find_files`.
+- If a step fails or you stop it, you can carry on with the same conversation.
+- Scripts can use empty text, which used to fail.
+- The panel says where your key is saved.
+
+**Removed since 0.11.0**
+
+- Your company's own Claude service, and signing in to Claude in the browser. An API key is now the only way to connect.
+
+## 0.11.0
+
+**New in 0.11.0**
+
+- The LLM panel can use Claude from a service that your own company runs. You fill in its address and the rest in the panel, and they stay on your computer.

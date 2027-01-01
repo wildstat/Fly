@@ -152,6 +152,7 @@ Fly needs Python 3.10 or later; the first steps check for it. Installing needs t
 - [Terminal and batch](docs/terminal-and-batch.md)
 - [Using Fly from other software](docs/api.md): the web API and Python
 - [Reference](docs/reference.md): every command and function
+- [Release notes](docs/release-notes.md): what is new in each version
 - [How Fly is built](docs/development.md): for people changing Fly, with the reasons for its main decisions
 
 The sample data are measurements of 344 penguins from the
