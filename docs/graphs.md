@@ -1,6 +1,7 @@
 # Graphs
 
-A graph shows columns of one table. In the window, press **GraphIt**. In a script, use `graph`:
+A graph shows columns of one table. In the window, press **GraphIt**. The columns are on the left, with the settings of the graph
+below them. In a script, use `graph`:
 
 ```fly
 penguins = open("penguins.csv")
@@ -91,7 +92,7 @@ penguins.graph("species", y: {"bill_length_mm", "bill_depth_mm", "body_mass_g"},
 
 A row with a missing value is left out only for the pairs that need it.
 
-Excluded rows are left out, and so are rows with a missing value for X, Y or the panels. The number left out is below the list of columns.
+Excluded rows are left out, and so are rows with a missing value for X, Y or the panels. The number left out is at the left, below the settings.
 
 ## Selecting rows in a graph
 

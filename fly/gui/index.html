@@ -8,8 +8,12 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header id="toolbar" role="toolbar" aria-label="Commands"></header>
-<nav id="tables" aria-label="Open tables"></nav>
+<header id="top">
+  <div id="toolbar" role="toolbar" aria-label="Commands"></div>
+  <nav id="tables" aria-label="Open tables"></nav>
+  <span id="counts" role="status"></span>
+</header>
+<div id="operations" role="toolbar" aria-label="Table operations"></div>
 <form id="chooser" aria-label="Select rows">
   <label for="condition">Select rows where</label>
   <input id="condition" autocomplete="off" spellcheck="false" placeholder='body_mass_g > 4000 and sex = "male"'>
@@ -21,7 +25,6 @@
   <button type="button" data-rows="all">Select all</button>
   <button type="button" data-rows="none">Select none</button>
   <button type="button" id="invert">Invert</button>
-  <span id="counts" role="status"></span>
 </form>
 <div id="message" role="alert" hidden></div>
 <div id="work">
@@ -32,10 +35,10 @@
   <section id="graphit" aria-label="GraphIt" hidden>
     <div id="graph-side">
       <div id="graph-columns"><table><caption>Press to use a column, and again to take it off. X and Y can have several.</caption><thead></thead><tbody></tbody></table></div>
+      <div id="graph-settings"></div>
       <div id="graph-facts" tabindex="0" aria-label="About this graph"></div>
     </div>
     <div id="graph-main">
-      <div id="graph-settings"></div>
       <div id="graph-area"><div id="graph-picture"></div><div id="graph-box" hidden></div></div>
       <div id="graph-save">
         <label for="graph-code">Code</label> <input id="graph-code" readonly> <button type="button" id="copy-graph">Copy code</button>
@@ -46,9 +49,9 @@
   <section id="analysis" aria-label="Analysis" hidden>
     <div id="analysis-side">
       <div id="analysis-columns"><table><caption>Press to use a column, and again to take it off. Overlay takes one, the others several.</caption><thead></thead><tbody></tbody></table></div>
+      <div id="analysis-settings"></div>
     </div>
     <div id="analysis-main">
-      <div id="analysis-settings"></div>
       <div id="report" tabindex="0" role="region" aria-label="Report"></div>
       <div id="report-save">
         <label for="analysis-code">Code</label> <input id="analysis-code" readonly> <button type="button" id="copy-analysis">Copy code</button>

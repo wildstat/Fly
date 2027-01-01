@@ -83,18 +83,54 @@ def test_every_command_can_be_reached():
 
 def test_no_menus_or_dropdowns(page, penguins):
     for name in ("Open", "Save", "Rename", "Add rows", "Sort", "Add column", "Subset", "Summarize", "Stack", "Split"):
-        press(page, name, "#toolbar")
+        press(page, name, "#toolbar" if name in ("Open", "Save") else "#operations")
         expect(page.locator("#panel h2").first).to_be_visible()
         assert page.locator("select, menu, details, [role=menu], [aria-haspopup]").count() == 0
-    for button in page.locator("#toolbar button").all():
+    for button in page.locator("#toolbar button, #operations button").all():
         assert button.is_visible()
+
+
+# What each view shows, and the height that may go to the buttons above it in a window of 1440 by 900
+VIEWS = {"Data table": (["#operations", "#chooser", "#grid", "#panel"], 130), "GraphIt": (["#chooser", "#graphit"], 75),
+         "One variable": (["#analysis"], 40), "Two variables": (["#analysis"], 40)}
+
+
+def test_each_view_shows_only_its_own_controls(page, penguins):
+    parts = sorted({part for shown, _ in VIEWS.values() for part in shown})
+    for view, (shown, height) in VIEWS.items():
+        press(page, view, "#toolbar")
+        assert [x for x in parts if page.locator(x).is_visible()] == sorted(shown), view
+        assert page.locator("main").bounding_box()["y"] <= height, view
+        names = page.locator("#toolbar button").evaluate_all("all => all.map(b => b.textContent)")
+        assert names == ["Open", "Save", "Data table", "GraphIt", "One variable", "Two variables", "LLM", "Undo", "Redo", "Quit"]
+        for part in ("#toolbar", "#tables", "#counts", "#script", "#commands"):
+            expect(page.locator(part)).to_be_visible()
+
+
+def test_controls_can_be_reached_in_a_small_window(page, penguins):
+    page.set_viewport_size({"width": 1024, "height": 640})
+    for view, parts in (("Data table", "#toolbar, #operations, #chooser"), ("GraphIt", "#toolbar, #chooser, #graph-columns, #graph-settings, #graph-save"),
+                        ("Two variables", "#toolbar, #analysis-columns, #analysis-settings, #report-save")):
+        press(page, view, "#toolbar")
+        for button in page.locator(parts).locator("button").all():
+            button.scroll_into_view_if_needed()
+            box = button.bounding_box()
+            assert box["x"] >= 0 and box["x"] + box["width"] <= 1024 and box["y"] >= 0 and box["y"] + box["height"] <= 640
+        assert page.evaluate("[document.documentElement.scrollWidth, document.documentElement.scrollHeight]") == [1024, 640]
+
+
+def test_short_labels_have_full_names(page, penguins):
+    """Add and Delete are under both Rows and Columns, so each says which to a screen reader and when pointed at."""
+    named = page.locator("#operations button").evaluate_all("all => all.filter(b => b.title).map(b => [b.textContent, b.title, b.getAttribute('aria-label')])")
+    assert [x[:2] for x in named] == [["Add", "Add rows"], ["Delete", "Delete rows"], ["Add", "Add column"], ["Delete", "Delete column"], ["New", "New table"]]
+    assert all(title == label for _, title, label in named)
 
 
 def test_select_and_exclude(page, penguins):
     page.fill("#condition", "body_mass_g > 6000")
     page.keyboard.press("Enter")
     expect(page.locator("#counts")).to_have_text("344 rows, 2 selected, 0 excluded")
-    press(page, "Exclude", "#toolbar")
+    press(page, "Exclude", "#operations")
     expect(page.locator("#counts")).to_have_text("344 rows, 2 selected, 2 excluded")
     press(page, "Undo", "#toolbar")
     press(page, "Select none")
@@ -143,7 +179,7 @@ def test_typing_in_cells(page, penguins):
 
 
 def test_copy_and_paste_make_a_table(page, server):
-    press(page, "New table", "#toolbar")
+    press(page, "New table", "#operations")
     cell(page, 1, 0).click()
     page.evaluate("navigator.clipboard.writeText('Ana\\t34\\t2026-01-31\\nBen\\t\\t2026-02-01\\n')")
     page.keyboard.press(f"{COMMAND}+v")
@@ -155,7 +191,7 @@ def test_copy_and_paste_make_a_table(page, server):
     page.keyboard.press(f"{COMMAND}+c")
     page.wait_for_function("navigator.clipboard.readText().then(t => t === 'Ana\\t34\\nBen\\t')")
     cell(page, 3, 0).click()
-    press(page, "Paste", "#toolbar")
+    press(page, "Paste", "#operations")
     expect(cell(page, 4, 0)).to_have_text("Ben")
     assert t.row_count == 4
 
@@ -181,14 +217,14 @@ def test_column_settings(page, penguins):
     press(page, "number", "#panel")
     press(page, "Make those values missing")
     logged(page, 'invalid: "missing"')
-    press(page, "Move left", "#toolbar")
+    press(page, "Move left", "#operations")
     logged(page, "move_column(")
-    press(page, "Delete column", "#toolbar")
+    press(page, "Delete column", "#operations")
     expect(head(page, "sex")).to_have_count(0)
 
 
 def test_formula_column(page, penguins):
-    press(page, "Add column", "#toolbar")
+    press(page, "Add column", "#operations")
     page.locator("#panel").get_by_label("Column name").fill("kg")
     press(page, "formula", "#panel")
     press(page, "round()", "#panel")
@@ -206,20 +242,20 @@ def test_formula_column(page, penguins):
 
 def test_new_tables(page, penguins, server):
     head(page, "body_mass_g").click()
-    press(page, "Summarize", "#toolbar")
+    press(page, "Summarize", "#operations")
     page.locator("#panel .chips").nth(1).get_by_role("button", name="species").click()
     press(page, "Make table", "#panel")
     expect(page.locator("#tables [aria-pressed=true]")).to_contain_text("penguins summary")
     expect(cell(page, 3, 0)).to_have_text("Gentoo")
-    press(page, "Join", "#toolbar")
+    press(page, "Join", "#operations")
     page.locator("#panel .chips").nth(1).get_by_role("button", name="species").click()
     press(page, "Make table", "#panel")
     expect(page.locator("#counts")).to_contain_text("344 rows")
-    press(page, "Append", "#toolbar")
+    press(page, "Append", "#operations")
     press(page, "Make table", "#panel")
     expect(page.locator("#counts")).to_contain_text("688 rows")
     head(page, "species").click()
-    press(page, "Sort", "#toolbar")
+    press(page, "Sort", "#operations")
     press(page, "Largest first", "#panel")
     page.locator("#panel .do").get_by_role("button", name="Sort").click()
     expect(cell(page, 1, 0)).to_have_text("Gentoo")
@@ -231,15 +267,15 @@ def test_new_tables(page, penguins, server):
 def test_fill_rename_and_add_rows(page, penguins):
     page.locator('.num[data-row="1"]').click()
     head(page, "island").click()
-    press(page, "Fill", "#toolbar")
+    press(page, "Fill", "#operations")
     page.locator("#panel").get_by_label("Value").fill("Nowhere")
     page.locator("#panel .do").get_by_role("button", name="Fill").click()
     expect(cell(page, 1, 1)).to_have_text("Nowhere")
-    press(page, "Rename", "#toolbar")
+    press(page, "Rename", "#operations")
     page.locator("#panel").get_by_label("Table name").fill("Birds")
     page.locator("#panel .do").get_by_role("button", name="Rename").click()
     expect(page.locator("#tables")).to_contain_text("Birds")
-    press(page, "Add rows", "#toolbar")
+    press(page, "Add rows", "#operations")
     page.locator("#panel").get_by_label("How many").fill("6")
     page.locator("#panel .do").get_by_role("button", name="Add rows").click()
     expect(page.locator("#counts")).to_contain_text("350 rows")
@@ -301,7 +337,7 @@ def test_long_tables_scroll_to_the_end(page, api):
 
 def test_closing_warns_about_unsaved_changes(page, penguins):
     press(page, "Select all")
-    press(page, "Exclude", "#toolbar")
+    press(page, "Exclude", "#operations")
     press(page, "Close penguins")
     expect(page.locator("#message")).to_contain_text("not saved")
     press(page, "Close without saving")
@@ -388,7 +424,7 @@ def test_filling_with_a_number_that_could_be_read_two_ways(page, api, server):
     api("tables", {"name": "t", "columns": {"a": [1, 2]}})
     api("tables/t/select_rows", {"rows": "all"})
     expect(page.locator("#counts")).to_contain_text("2 selected")
-    press(page, "Fill", "#toolbar")
+    press(page, "Fill", "#operations")
     page.locator("#panel").get_by_label("Value", exact=True).fill("1,234")
     press(page, "Fill", "#panel")
     press(page, "Point: 1,234 is 1234", "#message")
@@ -757,10 +793,10 @@ def test_selecting_bars_and_the_legend(page, graphit):
     put(page, "Color", "sex")
     page.locator('#graph-picture rect[data-tip*="Click to select"]').first.click()
     expect(page.locator("#counts")).to_contain_text("165 selected")
-    press(page, "Exclude", "#toolbar")
-    expect(page.locator("#counts")).to_contain_text("165 excluded")
     press(page, "Data table", "#toolbar")
     expect(cell(page, 1, 0)).to_be_visible()
+    press(page, "Exclude", "#operations")
+    expect(page.locator("#counts")).to_contain_text("165 excluded")
 
 
 def test_saving_a_graph(page, graphit, tmp_path):
@@ -786,7 +822,7 @@ def test_a_graph_from_a_command_opens_in_graphit(page, penguins):
     press(page, "Run")
     code(page, 'penguins.graph({"year", "species"}, color: "sex", separate: true)')
     expect(page.locator("#output")).to_contain_text("Graph of penguins: histogram, bars")
-    press(page, "Rename", "#toolbar")  # a button with settings goes back to the table
+    press(page, "Save", "#toolbar")  # a button with settings goes back to the table
     expect(page.locator("#panel")).to_be_visible()
 
 
@@ -872,11 +908,12 @@ def test_quit_says_so_when_the_browser_keeps_the_page(page, server):
 def llm(page, penguins, fake_llm, server):
     server.session.llm.set(provider="fake", remember=False)
     press(page, "LLM", "#toolbar")
-    expect(page.locator("#llm")).to_be_visible()
+    expect(page.locator("#llm-about")).to_have_text("Fake, model Large, sees names only.")
     return fake_llm
 
 
 def request(page, text):
+    press(page, "Conversation", "#llm")
     page.fill("#llm-request", text)
     press(page, "Ask", "#llm")
 
@@ -904,7 +941,10 @@ def test_llm_panel_asks_before_saving(page, llm, tmp_path):
     llm.answers = [[script], "I did not save it.", [script], "Saved."]
     request(page, "save it")
     expect(page.locator("#llm-log .question")).to_contain_text("It saves a file.")
+    press(page, "LLM settings", "#llm")
     expect(page.locator("#llm-settings button").first).to_be_disabled()
+    expect(page.locator("#llm-state")).to_have_text("Waiting for you")
+    press(page, "Conversation", "#llm")
     press(page, "Don't run it", "#llm")
     expect(page.locator("#llm-log")).to_contain_text("I did not save it.")
     assert not path.exists()
@@ -922,7 +962,38 @@ def test_llm_panel_opens_graphs(page, llm):
     expect(page.locator("#llm")).to_be_visible()
 
 
+def test_llm_settings_have_a_place_of_their_own(page, llm):
+    talking, setting = ["#llm-about", "#llm-log", "#llm-request"], ["#llm-settings", "#llm-key", "#llm-model"]
+    for button, shown, hidden in (("Conversation", talking, setting), ("LLM settings", setting, talking), ("Everything sent", talking, setting)):
+        press(page, button, "#llm")
+        for part in shown:
+            expect(page.locator(part)).to_be_visible()
+        for part in hidden:
+            expect(page.locator(part)).to_be_hidden()
+        on = page.locator("#llm-views [aria-pressed=true]")
+        expect(on).to_have_text(button)
+    press(page, "LLM", "#toolbar")
+    press(page, "LLM", "#toolbar")
+    expect(page.locator("#llm-views [aria-pressed=true]")).to_have_text("Conversation")
+    expect(page.locator("#llm-request")).to_be_focused()
+
+
+def test_llm_panel_starts_with_the_settings_if_there_is_no_key(page, penguins):
+    press(page, "LLM", "#toolbar")
+    expect(page.locator("#llm-key")).to_be_focused()
+    press(page, "Conversation", "#llm")
+    expect(page.locator("#llm-about")).to_contain_text("Claude needs a key.")
+    press(page, "Enter a key", "#llm")
+    expect(page.locator("#llm-key")).to_be_focused()
+    page.keyboard.type("secret-key")
+    page.keyboard.press("Enter")
+    expect(page.locator("#llm-key-state")).to_contain_text("Your API key is saved")
+    press(page, "Conversation", "#llm")
+    expect(page.locator("#llm-about")).to_contain_text("sees names only")
+
+
 def test_llm_panel_choices(page, llm, server, password_store):
+    press(page, "LLM settings", "#llm")
     for label in ("Small", "Names and results", "Before every step"):
         press(page, label, "#llm")
         expect(page.locator("#llm").get_by_role("button", name=label, exact=True)).to_have_attribute("aria-pressed", "true")
@@ -934,6 +1005,7 @@ def test_llm_panel_choices(page, llm, server, password_store):
     expect(page.locator("#llm-key-state")).to_contain_text("Claude needs a key")
     request(page, "hello")
     expect(page.locator("#message")).to_contain_text("Claude needs a key from Anthropic")
+    press(page, "LLM settings", "#llm")
     assert page.locator("#llm-key").get_attribute("type") == "password"
     page.fill("#llm-key", "secret-key")
     press(page, "Save key", "#llm")
@@ -953,6 +1025,7 @@ def test_llm_text_is_never_read_as_a_page(page, llm):
 
 
 def test_llm_panel_has_chatgpt_and_grok(page, llm, password_store):
+    press(page, "LLM settings", "#llm")
     for title, company, model in (("ChatGPT", "OpenAI", "GPT-6.2 Sol"), ("Grok", "SpaceXSI", "Grok 4.7")):
         press(page, f"{title} ({company})", "#llm")
         expect(page.locator("#llm").get_by_role("button", name=model, exact=True)).to_have_attribute("aria-pressed", "true")
@@ -1027,9 +1100,11 @@ def test_two_variables(page, penguins, tmp_path):
     expect(page.locator("#report")).to_contain_text("Games-Howell")
     press(page, "Are equal")
     expect(page.locator("#report")).to_contain_text("Tukey-Kramer")
+    press(page, "Data table", "#toolbar")
     page.fill("#condition", 'species = "Gentoo"')
     page.keyboard.press("Enter")
-    press(page, "Exclude", "#toolbar")
+    press(page, "Exclude", "#operations")
+    press(page, "Two variables", "#toolbar")
     expect(page.locator("#report")).to_contain_text("The t test takes the groups to have equal variances")
     page.fill("#report-path", str(tmp_path / "mass.html"))
     press(page, "Save Markdown")

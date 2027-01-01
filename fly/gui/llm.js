@@ -1,5 +1,6 @@
 "use strict";
-/* The LLM panel: which LLM, what it can see, what is said to it, and every step it takes.
+/* The LLM panel. It shows one of three things: the conversation with every step the LLM takes, everything sent to it,
+   or the settings: which LLM, its key and what it can see.
    The LLM itself is talked to by Fly, not by this page, which only shows how it is going. */
 
 const LLM_SHARE = { names: "Names only", results: "Names and results" };
@@ -11,6 +12,7 @@ let llmFinished = null;   // how many events were finished with when last looked
 
 const llmParts = {
   settings: h("div", { id: "llm-settings" }),
+  about: h("div", { id: "llm-about", className: "row" }),
   log: h("div", { id: "llm-log", tabIndex: 0, role: "log", "aria-label": "Conversation" }),
   request: h("textarea", { id: "llm-request", "aria-label": "What to do", placeholder: "Write what you want done, such as: compare body mass between the species" }),
   key: h("input", { id: "llm-key", type: "password", autocomplete: "off", spellcheck: false, "aria-label": "Key" }),
@@ -20,10 +22,11 @@ const llmParts = {
   fresh: h("button", { type: "button", onclick: () => llmSend("new") }, "New conversation"),
   talk: h("button", { type: "button", onclick: () => lookLLM("conversation") }, "Conversation"),
   sent: h("button", { type: "button", onclick: () => lookLLM("sent") }, "Everything sent"),
+  set: h("button", { type: "button", onclick: () => lookLLM("settings") }, "LLM settings"),
 };
-$("llm").append(llmParts.settings,
-  h("div", { className: "row" }, h("span", { className: "label" }, "Show"), llmParts.talk, llmParts.sent), llmParts.log, llmParts.request,
-  h("div", { className: "row" }, llmParts.ask, llmParts.stop, llmParts.fresh, h("span", { id: "llm-state", role: "status" })));
+llmParts.actions = h("div", { className: "row" }, llmParts.ask, llmParts.stop, llmParts.fresh);
+$("llm").append(h("div", { id: "llm-views", className: "row" }, llmParts.talk, llmParts.sent, llmParts.set, h("span", { id: "llm-state", role: "status" })),
+  llmParts.settings, llmParts.about, llmParts.log, llmParts.request, llmParts.actions);
 llmParts.request.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); askLLM(); } });
 llmParts.key.addEventListener("keydown", e => { if (e.key === "Enter") saveKey(); });
 llmParts.model.addEventListener("keydown", e => { if (e.key === "Enter") useModel(); });
@@ -32,7 +35,11 @@ function toggleLLM() {
   llmOpen = !llmOpen;
   $("llm").hidden = !llmOpen;
   draw();
-  if (llmOpen) { attempt(() => followLLM()); llmParts.request.focus(); }
+  if (llmOpen) attempt(async () => {
+    await followLLM();
+    lookLLM(!llm.key && llm.state === "ready" ? "settings" : "conversation");   // nothing can be asked without a key
+    (llmView === "settings" ? llmParts.key : llmParts.request).focus();
+  });
 }
 
 const llmSend = (what, body = {}) => attempt(async () => { await seeLLM(await api("llm/" + what, body)); return true; });
@@ -55,7 +62,7 @@ async function useModel() {
   if (await llmChoose({ model: llmParts.model.value })) llmParts.model.value = "";
 }
 
-function lookLLM(at) { llmView = at; attempt(drawLog); drawLLMButtons(); }
+function lookLLM(at) { llmView = at; drawLLMButtons(); attempt(drawLog); }
 
 const followLLM = async () => seeLLM(await api("llm"));
 
@@ -102,6 +109,9 @@ function drawLLM() {
     h("p", { id: "llm-share" }, `Sent to ${p.company}: your requests. ${explain("llm_share", llm.share)}.`),
     row("Ask me", Object.keys(LLM_ASK).map(x => button(LLM_ASK[x], x === llm.ask_first, () => llmChoose({ ask_first: x }), explain("llm_ask_first", x)))));
   typing?.focus();
+  const model = p.models.find(m => m.name === llm.model)?.title ?? llm.model;
+  llmParts.about.replaceChildren(...llm.key ? [`${p.title}, model ${model}, sees ${LLM_SHARE[llm.share].toLowerCase()}.`]
+    : [`${p.title} needs a key. `, h("button", { type: "button", onclick: () => { lookLLM("settings"); llmParts.key.focus(); } }, "Enter a key")]);
   drawLLMButtons();
 }
 
@@ -111,6 +121,9 @@ function drawLLMButtons() {
   llmParts.stop.disabled = idle;
   llmParts.talk.setAttribute("aria-pressed", llmView === "conversation");
   llmParts.sent.setAttribute("aria-pressed", llmView === "sent");
+  llmParts.set.setAttribute("aria-pressed", llmView === "settings");
+  llmParts.settings.hidden = llmView !== "settings";
+  for (const part of ["about", "log", "request", "actions"]) llmParts[part].hidden = llmView === "settings";
   $("llm-state").textContent = idle ? "" : llm.stopping ? "Stopping..." : llm.state === "waiting" ? "Waiting for you" : "Working...";
 }
 

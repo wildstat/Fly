@@ -135,35 +135,38 @@ function v() {
 
 const here = () => !!table();
 const picked = () => here() && table().selected > 0;
-const atData = () => here() && looking === "data";
-const chosen = () => atData() && v().columns.length > 0;
-const TOOLS = [
-  ["File", ["Open", "open"], ["New table", newTable], ["Save", "save", here], ["Rename", "rename", here]],
+const chosen = () => here() && v().columns.length > 0;
+/* Each button: what it says, what it does, when it can be pressed, when it is on, and its name in full if it says less. */
+const TOOLS = [   // in every view
+  ["File", ["Open", "open"], ["Save", "save", here]],
   ["Show", ["Data table", () => look("data"), () => true, () => looking === "data"], ["GraphIt", () => look("graph"), here, () => looking === "graph"],
     ["One variable", () => look("one_variable_analysis"), here, () => looking === "one_variable_analysis"],
     ["Two variables", () => look("two_variable_analysis"), here, () => looking === "two_variable_analysis"],
     ["LLM", () => toggleLLM(), () => true, () => llmOpen]],
-  ["Edit", ["Undo", () => command("undo"), () => table()?.can_undo], ["Redo", () => command("redo"), () => table()?.can_redo],
-    ["Copy", () => copy(), atData], ["Paste", pasteButton, atData], ["Clear", clearCells, atData]],
-  ["Rows", ["Add rows", "add_rows", here], ["Delete rows", () => command("delete_rows"), picked],
+  ["Edit", ["Undo", () => command("undo"), () => table()?.can_undo], ["Redo", () => command("redo"), () => table()?.can_redo]],
+  ["Fly", ["Quit", quit]],
+];
+const OPERATIONS = [   // only with the data table
+  ["Cells", ["Copy", () => copy(), here], ["Paste", pasteButton, here], ["Clear", clearCells, here]],
+  ["Rows", ["Add", "add_rows", here, undefined, "Add rows"], ["Delete", () => command("delete_rows"), picked, undefined, "Delete rows"],
     ["Exclude", () => command("exclude_rows"), picked], ["Include", () => command("include_rows"), picked],
     ["Sort", "sort", () => here() && table().columns.length], ["Fill", "fill", picked]],
-  ["Columns", ["Add column", "add_column", here],
-    ["Delete column", () => command("delete_columns", { columns: v().columns }), chosen],
+  ["Columns", ["Add", "add_column", here, undefined, "Add column"],
+    ["Delete", () => command("delete_columns", { columns: v().columns }), chosen, undefined, "Delete column"],
     ["Move left", () => move(-1), () => chosen() && place() > 0],
     ["Move right", () => move(1), () => chosen() && place() < table().columns.length - 1]],
+  ["Table", ["New", newTable, () => true, undefined, "New table"], ["Rename", "rename", here]],
   ["Make a new table", ["Subset", "subset", here], ["Summarize", "summarize", here], ["Stack", "stack", here],
     ["Split", "split", here], ["Join", "join", () => state.tables.length > 1], ["Append", "append", () => state.tables.length > 1]],
-  ["Fly", ["Quit", quit]],
 ];
 
 const place = () => table().columns.findIndex(c => c.name === v().columns[0]);
 const move = by => command("move_column", { column: v().columns[0], position: place() + 1 + by });
 
 function drawTools() {
-  $("toolbar").replaceChildren(...TOOLS.map(([group, ...tools]) => h("fieldset", {}, h("legend", {}, group),
-    tools.map(([label, act, ready = () => true, on = () => looking === "data" && panel === act]) => h("button", {
-      type: "button", disabled: !ready(), pressed: on(),
+  for (const [id, groups] of [["toolbar", TOOLS], ["operations", OPERATIONS]]) $(id).replaceChildren(...groups.map(([group, ...tools]) => h("fieldset", {}, h("legend", {}, group),
+    tools.map(([label, act, ready = () => true, on = () => looking === "data" && panel === act, name = label]) => h("button", {
+      type: "button", disabled: !ready(), pressed: on(), "aria-label": name, title: name === label ? "" : name,
       onclick: typeof act === "string" ? () => { panel = on() ? "column" : act; looking = "data"; panelKey = ""; draw(); } : () => act(),
     }, label)))));
 }
@@ -214,7 +217,7 @@ async function closeTable(t) {
 }
 
 function drawTables() {
-  $("tables").replaceChildren(...state.tables.map(t => h("span", {},
+  $("tables").replaceChildren(h("span", { className: "label" }, state.tables.length ? "Tables" : ""), ...state.tables.map(t => h("span", {},
     h("button", { type: "button", pressed: t.variable === current, onclick: () => show(t.variable) }, t.name + (t.unsaved ? " (not saved)" : "")),
     h("button", { type: "button", "aria-label": `Close ${t.name}`, title: `Close ${t.name}`, onclick: () => closeTable(t) }, "×"))));
 }
@@ -956,7 +959,8 @@ function draw() {
     for (const k of ["row", "row2"]) w[k] = Math.max(1, Math.min(w[k], t.rows + 1));
   }
   if (!t) looking = "data";
-  $("grid").hidden = $("panel").hidden = looking !== "data";
+  $("grid").hidden = $("panel").hidden = $("operations").hidden = looking !== "data";
+  $("chooser").hidden = isAnalysis(looking);   // selecting rows changes the table and a graph, but never a report
   $("graphit").hidden = looking !== "graph";
   $("analysis").hidden = !isAnalysis(looking);
   document.querySelector("footer").classList.toggle("short", looking !== "data");
