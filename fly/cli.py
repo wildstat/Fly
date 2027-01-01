@@ -166,14 +166,13 @@ def run_terminal(options, read=None):
     _join_llm(interpreter, read)
     print(f'Fly {__version__}. Write help() for help, or quit to leave.')
     _open_files(interpreter, options.files)
-    told = []
+    told = {}  # how many of each table's notes have been shown
 
     def tell():
         for t in interpreter.workspace.tables:
-            if t not in told:
-                told.append(t)
-                for note in t.notes:
-                    print(f"Note: {note}")
+            for note in t.notes[told.get(t, 0):]:
+                print(f"Note: {note}")
+            told[t] = len(t.notes)
 
     for table in interpreter.workspace.tables:
         print(f"{table.variable} = {table}")

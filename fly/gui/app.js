@@ -13,7 +13,7 @@ const token = (() => {
 
 let state = { tables: [], script: "", folder: "" }, stateText = "", catalogue = null;
 let current = null;          // variable of the table on show
-let told = new Set();        // the tables whose notes have been shown
+let told = new Map();        // how many notes of each table have been shown
 let view = {};               // per table: chosen columns, cell, scroll, pages, widths
 let panel = "column", panelKey = "", busy = 0;
 let looking = "data";        // what the middle of the window shows: "data", "graph" or the name of an analysis
@@ -40,7 +40,7 @@ async function api(path, body) {
       headers: { "X-Fly-Token": token, "Content-Type": "application/json" } });
   } catch { throw new Error("Fly has stopped. Start it again to carry on."); }
   const data = await reply.json();
-  if (!reply.ok) throw new Error(data.error);
+  if (!reply.ok) throw Object.assign(new Error(data.error), { unclear: data.unclear });
   return data;
 }
 
@@ -73,14 +73,44 @@ function command(name, settings = {}) {
   });
 }
 
+/* Put values that were typed or pasted in cells. If a number could be read two ways, offer both. Returns undefined if it
+   failed. after is called if one of the two is chosen and works. */
+function putCells(name, settings, after = () => {}) {
+  const t = table();
+  return attempt(async () => {
+    let result;
+    try { result = (await api(at(t, name), settings)).result; }
+    catch (e) {
+      if (!e.unclear) throw e;
+      say(e.message, false, ...readings(e.unclear, t.version));
+      return undefined;
+    }
+    await refresh();
+    if (name === "set_cells" && result.unclear) $("message").querySelector("span").after(...readings(result.unclear, result.version, true));
+    return result;
+  });
+
+  function readings({ text, readings: found }, version, keptAsText = false) {
+    return [["Point", "."], ["Comma", ","]].map(([label, mark]) => h("button", { type: "button",
+      onmousedown: e => e.preventDefault(),   // so that a box being typed in isn't left, and sent again
+      onclick: async () => {
+        if (table()?.variable !== t.variable || table().version !== version) return say("The table has changed since. Type or paste the values again.");
+        if (editor) stopEdit();
+        if (keptAsText && await command("undo") === undefined) return;
+        const done = await putCells(name, { ...settings, decimal_mark: mark }, after);
+        if (done !== undefined) after(done);
+      } }, `${label}: ${text} is ${found[mark]}`));
+  }
+}
+
 async function refresh(quiet = false) {
   const fresh = await api("state"), text = JSON.stringify(fresh);
   if (text === stateText) return;
   if (quiet && busy) return;
   state = fresh; stateText = text;
   if (!table()) current = state.tables.at(-1)?.variable ?? null;
-  const notes = state.tables.filter(t => !told.has(t.variable)).flatMap(t => t.notes);
-  told = new Set(state.tables.map(t => t.variable));
+  const notes = state.tables.flatMap(t => t.notes.slice(told.get(t.variable) ?? 0));
+  told = new Map(state.tables.map(t => [t.variable, t.notes.length]));
   if (notes.length) say(notes.join("\n"), true);
   draw();
 }
@@ -444,7 +474,7 @@ async function finishEdit() {
   if (!box || box.sending) return true;
   if (box.value === box.old || box.of !== current) { stopEdit(); return true; }
   box.sending = true;
-  const done = await command("set_cells", { row: box.row, column: box.column, values: box.value === "" ? null : box.value });
+  const done = await putCells("set_cells", { row: box.row, column: box.column, values: box.value === "" ? null : box.value }, () => grid.focus());
   box.sending = false;
   if (done === undefined) { if (editor === box) box.focus(); return false; }
   if (editor === box) stopEdit();
@@ -487,7 +517,7 @@ function paste(text) {
   const { r1, c1 } = range(), c = table().columns[c1];
   if (!text) return;
   if (!c) return say("Add a column before pasting.");
-  return command("set_cells", { row: Math.min(v().row, v().row2, table().rows + 1) || r1, column: c.name, values: readTabbed(text) });
+  return putCells("set_cells", { row: Math.min(v().row, v().row2, table().rows + 1) || r1, column: c.name, values: readTabbed(text) }, () => grid.focus());
 }
 
 async function pasteButton() {
@@ -735,7 +765,7 @@ const PANELS = {
     const value = text("", "Value");
     return [h("h2", {}, `Fill the ${table().selected.toLocaleString()} selected rows`), h("h3", {}, "Column"),
       options(table().columns.filter(c => !c.formula).map(c => c.name), into, x => { into = x; }), ...field("Value (leave empty for missing)", value),
-      act("Fill", async () => done(await command("fill_cells", { column: into, value: value.value === "" ? null : value.value })))];
+      act("Fill", async () => done(await putCells("fill_cells", { column: into, value: value.value === "" ? null : value.value }, done)))];
   },
   add_column() {
     let kind = "number";

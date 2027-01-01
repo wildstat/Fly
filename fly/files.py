@@ -82,33 +82,23 @@ def _delimiter(text, decimal_mark="auto"):
 def _choose_marks(columns, delimiter, decimal_mark):
     """Decide the decimal mark of each column of text. Returns the marks and notes about them.
 
-    1,5 can only be a decimal comma and 1,234.5 can only be a decimal point, but 1,234 could be either. A column
-    that could be either follows the other columns. If they don't settle it, its mark is None and it stays text.
+    A column whose mark is None could be read two ways, and stays text.
     """
-    possible = [v.possible_marks(c) for c in columns]
     if decimal_mark != "auto":
         other = "," if decimal_mark == "." else "."
         return [decimal_mark] * len(columns), [
             (i, f'kept as text, because its values are not numbers with "{decimal_mark}" as the decimal mark')
-            for i, p in enumerate(possible) if p == other]
-    settled = {p for p in possible if len(p) == 1}
-    marks, notes = [], []
-    for i, (cells, p) in enumerate(zip(columns, possible)):
-        marked = [c.strip() for c in cells if c and ("," in c or "." in c)] if p else []
-        if len(p) < 2:
-            mark = p or "."
-        elif len(settled) == 1:
-            mark = next(iter(settled))
-        elif delimiter == ";" or any("," in c for c in marked):
-            mark = None
-        else:
-            mark = "."  # 1.234 in a file without semicolons is an ordinary decimal
-        marks.append(mark)
+            for i, c in enumerate(columns) if v.possible_marks(c) == other]
+    marks, notes = v.choose_marks(columns, delimiter == ";"), []
+    for i, (cells, mark) in enumerate(zip(columns, marks)):
+        if mark == ".":
+            continue
+        first = next(c.strip() for c in cells if c and ("," in c or "." in c))
+        found = v.readings(first)
         if mark == ",":
-            notes.append((i, f"read with a decimal comma, so {marked[0]} is {v.show(v.parse_number(marked[0], ','))}"))
-        elif mark is None:
-            one, other = (v.show(v.parse_number(marked[0], m)) for m in ".,")
-            notes.append((i, f"kept as text, because {marked[0]} could be {one} or {other}. To read it as numbers, open the "
+            notes.append((i, f"read with a decimal comma, so {first} is {found[',']}"))
+        else:
+            notes.append((i, f"kept as text, because {first} could be {found['.']} or {found[',']}. To read it as numbers, open the "
                              "file again and choose a point or a comma as the decimal mark"))
     return marks, notes
 

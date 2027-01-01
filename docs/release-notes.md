@@ -3,6 +3,20 @@
 What is new in each version, newest first. Each new version needs a section here. GitHub puts that section on the
 version's release page, as described in [How Fly is built](development.md#releasing-a-version).
 
+## 0.12.3
+
+**New in 0.12.3**
+
+- You can type or paste numbers with a decimal comma into a table. `1,5` is read as one and a half.
+- `1,234` could be 1234 or 1.234. Fly looks at the other values you pasted, and if they don't settle it, shows a button for each.
+  Before, it became 1234 without a word.
+- `set_cells` and `fill_cells` have a `decimal_mark` setting.
+
+**Changed since 0.12.2**
+
+- A script that puts the text `"1,234"` on its own in a column of numbers is now refused, and in an empty column it stays text.
+  Add `decimal_mark: "."` to get 1234.
+
 ## 0.12.2
 
 **New in 0.12.2**
