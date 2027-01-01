@@ -4,6 +4,7 @@ import argparse
 import getpass
 import sys
 import webbrowser
+from weakref import WeakKeyDictionary
 
 from . import __version__, language
 from .errors import StatError
@@ -60,6 +61,7 @@ def run_batch(options):
     if options.code is None and not rest:
         raise StatError("Say which script to run, such as: fly run report.fly")
     interpreter = language.Interpreter(arguments=rest if options.code is not None else rest[1:])
+    _show_notes(interpreter, sys.stderr)  # apart from what the script prints
     if options.code is not None:
         interpreter.run(options.code)
     elif rest[0] == "-":
@@ -67,6 +69,21 @@ def run_batch(options):
     else:
         interpreter.file(rest[0])
     return 0
+
+
+def _show_notes(interpreter, out):
+    """Write each note about a table or a calculation once, after the step that made it. Returns what writes the new ones."""
+    told = WeakKeyDictionary()  # how many of each table's notes have been shown
+
+    def tell():
+        for t in interpreter.workspace.tables:
+            for note in t.notes[told.get(t, 0):]:
+                print(f"Note: {note}", file=out)
+            told[t] = len(t.notes)
+
+    interpreter.after_step = tell
+    interpreter.note = lambda text: print(f"Note: {text}", file=out)
+    return tell
 
 
 def _open_files(interpreter, files):
@@ -166,14 +183,7 @@ def run_terminal(options, read=None):
     _join_llm(interpreter, read)
     print(f'Fly {__version__}. Write help() for help, or quit to leave.')
     _open_files(interpreter, options.files)
-    told = {}  # how many of each table's notes have been shown
-
-    def tell():
-        for t in interpreter.workspace.tables:
-            for note in t.notes[told.get(t, 0):]:
-                print(f"Note: {note}")
-            told[t] = len(t.notes)
-
+    tell = _show_notes(interpreter, sys.stdout)
     for table in interpreter.workspace.tables:
         print(f"{table.variable} = {table}")
     tell()
@@ -193,7 +203,6 @@ def run_terminal(options, read=None):
         source = waiting + line + "\n"
         try:
             interpreter.run(source, echo=lambda x: print(language.show(x)))
-            tell()
             waiting = ""
         except language.Incomplete as e:
             if waiting and not line.strip():  # an empty line gives up on an unfinished step

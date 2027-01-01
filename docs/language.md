@@ -71,6 +71,22 @@ penguins.add_column("difference", formula: body_mass_g - mean(body_mass_g, speci
 penguins.select_rows(species in {"Adelie", "Gentoo"} and year >= 2008)
 ```
 
+`number(x)` reads text as a number. Each value is read by itself, so changing one row never changes another. `"1,5"` is one and a
+half. `"1,234"` could be 1234 or 1.234, so it becomes missing, and Fly says how many there were. To settle it, name the
+decimal mark:
+
+```fly
+print(number({"1,234", "1,5"}, ","))
+print(number("1,234", "."))
+```
+
+```output
+{1.234, 1.5}
+1234
+```
+
+For a formula column, Fly says so again only if there are more such values than before.
+
 `mean(x)` is the mean of the whole column, and `mean(x, group)` is the mean of the row's own group.
 
 To use a value from the script, write `$` before its name. To use a column whose name is in a variable, write `[$name]`.

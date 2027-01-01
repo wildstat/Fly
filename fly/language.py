@@ -902,6 +902,9 @@ class Interpreter:
         self.scopes = []
         self.cancelled = False
         self._files = []
+        self._line, self._noted = 0, set()  # the line being run, and the lines that have had a note in this run
+        self.note = lambda text: self.write(f"Note: {text}")
+        self.after_step = lambda: None  # called after each step, for showing the notes of tables
         self._llm = None
         # Whoever is at the terminal, for ask_llm: agree to a step, hear of one, see a value, type a key.
         self.approve = self.tell = self.tell_value = self.read_secret = None
@@ -918,6 +921,8 @@ class Interpreter:
 
     def run(self, source, echo=None, source_name=None):
         """Run a script. echo is called with the value of each line that has one."""
+        if not self._files:
+            self._noted.clear()
         try:
             self._steps(parse(source), echo)
         except _Return:
@@ -958,6 +963,7 @@ class Interpreter:
         for step in steps:
             if self.cancelled:
                 raise Stopped()
+            self._line = step[1]
             try:
                 value = getattr(self, "_do_" + step[0])(*step[2:])
             except ScriptError:
@@ -972,6 +978,7 @@ class Interpreter:
                 raise ScriptError(f"Something went wrong inside Fly ({type(e).__name__}).", step[1]) from e
             if echo and step[0] == "expression" and value is not None:
                 echo(value)
+            self.after_step()
 
     def _do_expression(self, node):
         return self.value(node)
@@ -1257,8 +1264,7 @@ class Interpreter:
             raise StatError(f"{name} is a table command. Write the table first: table.{name}(...).")
         raise StatError(f'There is no function called "{name}".{suggest(name, [*self.functions, "print", *BUILTINS, *fx.FUNCTIONS])}')
 
-    @staticmethod
-    def _formula_function(f, args, kwargs):
+    def _formula_function(self, f, args, kwargs):
         if kwargs:
             raise StatError(f"{f.name} has no named settings. It is written {f.signature}.")
         low, high = f.arity
@@ -1270,7 +1276,13 @@ class Interpreter:
             args = [[None] if isinstance(x, (list, tuple)) and not x else x for x in args]
             result = _calculate(f.run, *args)
             return result[0] if isinstance(result, list) and len(args) == 1 else result
-        return _calculate(f.run, *args)
+        with fx.watch_unclear() as found:
+            result = _calculate(f.run, *args)
+        place = (tuple(self._files), self._line)
+        if found.count and place not in self._noted:  # once for a line, however often a loop runs it
+            self._noted.add(place)
+            self.note(found.note())
+        return result
 
     def _call(self, function, args, kwargs):
         names = [k for k, _, _ in function.settings]

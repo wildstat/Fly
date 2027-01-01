@@ -225,6 +225,17 @@ def is_number(text):
     return any(parse_number(text, m) is not None for m in ".,")
 
 
+def number_alone(text):
+    """Read text as a number without other values to go by. Returns its value, or None, and whether it could be read two ways.
+
+    1.234 is read as Fly writes it, with a decimal point.
+    """
+    point, comma = (parse_number(text, m) for m in ".,")
+    if "," in text and point is not None and comma is not None:
+        return None, True
+    return comma if point is None else point, False
+
+
 def one_mark(texts, decimal_mark, rows=False):
     """The decimal mark of texts that are all to be numbers. Raises StatError if they aren't, or it isn't clear."""
     mark = choose_marks([texts])[0] if decimal_mark == "auto" else decimal_mark

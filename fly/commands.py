@@ -80,12 +80,13 @@ def command(group, kind="change"):
                      if not _usual(x, info.signature.parameters[k].default)}
             if self._running:
                 return function(*bound.args, **bound.kwargs)
-            before, self._running = self._state, True
+            before, self._running, noted = self._state, True, len(self.notes)
             try:
                 result = function(*bound.args, **bound.kwargs)
                 text = arguments(given, first)
             except BaseException:
                 self._state = before
+                del self.notes[noted:]
                 raise
             finally:
                 self._running = False

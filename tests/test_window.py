@@ -420,6 +420,17 @@ def test_replacing_with_a_number_that_could_be_read_two_ways(page, api, server):
     assert server.session.workspace.tables[0].column_values("a") == [1234, 2]
 
 
+def test_formula_with_unclear_numbers_says_so(page, api):
+    api("tables", {"name": "t", "columns": {"c": ["1,234", "2,5"]}})
+    press(page, "Add column", "#toolbar")
+    press(page, "formula", "#panel")
+    page.locator("#panel textarea").fill("number(c)")
+    press(page, "Add column", "#panel")
+    expect(cell(page, 2, 1)).to_have_text("2.5")
+    expect(page.locator("#message")).to_contain_text("1 value could be read two ways")
+    assert "Note: 1 value could be" in api("run", {"script": 'number("1,234")'})["output"]
+
+
 def test_notes_are_shown_for_files_opened_elsewhere(page, api, tmp_path):
     (tmp_path / "prices.csv").write_text("price;n\n1,5;5\n")
     api("open", {"path": str(tmp_path / "prices.csv")})
