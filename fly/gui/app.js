@@ -142,6 +142,7 @@ const TOOLS = [   // in every view
   ["Show", ["Data table", () => look("data"), () => true, () => looking === "data"], ["GraphIt", () => look("graph"), here, () => looking === "graph"],
     ["One variable", () => look("one_variable_analysis"), here, () => looking === "one_variable_analysis"],
     ["Two variables", () => look("two_variable_analysis"), here, () => looking === "two_variable_analysis"],
+    ["Linear model", () => look("linear_model"), here, () => looking === "linear_model"],
     ["LLM", () => toggleLLM(), () => true, () => llmOpen]],
   ["Edit", ["Undo", () => command("undo"), () => table()?.can_undo], ["Redo", () => command("redo"), () => table()?.can_redo]],
   ["Fly", ["Quit", quit]],

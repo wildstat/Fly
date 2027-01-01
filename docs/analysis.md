@@ -1,9 +1,9 @@
 # Analysis
 
-There are two analyses. **One variable** describes columns one at a time. **Two variables** describes how one column depends
-on another. What is done depends only on what the columns are treated as, so there is little to choose.
+There are three analyses. **One variable** describes columns one at a time. **Two variables** describes how one column depends
+on another. **Linear model** explains one column with several others at the same time. What is done depends only on what the columns are treated as, so there is little to choose.
 
-In the window, press **One variable** or **Two variables**, then press a button beside each column to use it. Press it again
+In the window, press **One variable**, **Two variables** or **Linear model**, then press a button beside each column to use it. Press it again
 to take the column off. Under **Treat it as**, change whether a column is an amount (continuous) or groups (ordinal or
 nominal). The settings are below the columns. The report is worked out again each time you press a button or the data change.
 
@@ -173,6 +173,98 @@ print(fit.column_values("fit"), round(fit.column_values("adjusted_r_squared"), 3
 - **Rows inside the contours** compares the percent of the rows inside each ellipse with what it should be. If they are far apart,
   the bivariate normal distribution doesn't suit the data.
 
+## Linear model
+
+A linear model explains one continuous column, **Y**, with several **X** columns at the same time. The effect of each X is worked
+out with the others held still, which **Two variables** can't do, because it takes each X on its own. An X can be continuous or
+groups. This is also called linear regression, or analysis of variance or covariance when some X are groups.
+
+```fly
+penguins = open("penguins.csv")
+m = penguins.linear_model("body_mass_g", x: {"species", "flipper_length_mm", "sex"}, interactions: {"species", "sex"})
+tests = m.output_table("Test of each term")
+print(tests.column_values("term"))
+print(round(tests.column_values("f"), 2))
+```
+
+```output
+{"species", "flipper_length_mm", "sex", "species × sex"}
+{76.47, 53.16, 154.41, 10.54}
+```
+
+### Terms
+
+| Term | In the window | In a script | What it adds |
+| --- | --- | --- | --- |
+| A column by itself | **X** | `x: {"dose", "sex"}` | A straight line, or a level for each group |
+| A square | **X²** | `squares: "dose"` | The effect of a continuous column may bend |
+| An interaction | **X × X** beside each of the two columns | `interactions: {"dose", "sex"}` | The effect of one column may depend on the other |
+
+- For several interactions, write a list of pairs: `interactions: {{"dose", "sex"}, {"dose", "age"}}`. In the window, press the two
+  columns of each pair, one after the other. Pressing a pair again takes it off.
+- **All** (`"all"`) squares every continuous X, or takes every pair.
+- A square or an interaction always keeps the columns that it is made from.
+- In squares and interactions, a continuous column is measured from about its mean, and the report shows the number, as in
+  `(dose - 20)²`. So the estimate of a column by itself is its effect near the mean of the others, and the terms overlap less.
+
+### Reading the report
+
+| Part | What it says |
+| --- | --- |
+| Actual against predicted values | The closer the points are to the line, the better the model fits |
+| Residuals against predicted values | A residual is what the model leaves unexplained. The points should lie around 0 with no pattern. A bend suggests a missing square, and a fan shape that the spread is not the same everywhere |
+| Normal plot of the residuals | The points should be near the line. If they are not, the p values and intervals of a small table are less reliable |
+| Fit | R squared is the share of the variation that is explained. The adjusted one, and AICc (smaller is better), count against models with more parameters. Compare AICc only between models of the same rows |
+| Analysis of variance | Tests whether the model explains anything at all |
+| Test of each term | One test for each term, also when it is a column with many groups |
+| Estimates | The size of each effect, with an interval |
+
+**Test of each term** tests a term with all the other terms in the model (type III sums of squares). If a column is also in an
+interaction or a square, its own test is about its effect at the mean of the other columns, so look at the interaction first.
+
+**Variance inflation** says how much a term overlaps with the others. 1 is no overlap. Above 10, the report warns that the
+estimates are unreliable, because the rows can hardly tell the terms apart. Predictions inside the data are still good.
+
+**Compare each group with** (`compare_groups_with`) says what the estimates of groups mean. The report says which was used.
+
+| Choice | In a script | The estimate of a group is its distance from |
+| --- | --- | --- |
+| Mean of the groups | `"mean"` | The mean of all the groups, each counted equally, so the estimates add up to 0 |
+| First group | `"first"` | The first group, which has no line of its own, as R does. To change which is first, set the `order` of the column |
+
+The fit, the test of each term and the predictions are the same for both.
+
+### Effects that can't be told apart
+
+Sometimes the rows can't settle an effect: a combination of groups has no rows, or one X can be worked out from others. Fly
+never leaves a term out to get round this. The report says which terms can't be told apart and which combinations are empty, and
+the effects that have no single answer get empty places. The other estimates, and the predictions that the rows do settle, are
+given as usual.
+
+### Predictions
+
+Type values beside a column under **Predict at** (`predict`) to predict Y for them. Several values have commas between them, and
+every combination is predicted. A continuous X without a value is put at about its mean, and groups without one are all predicted.
+
+```fly
+penguins = open("penguins.csv")
+m = penguins.linear_model("body_mass_g", x: {"species", "flipper_length_mm"}, predict: {"species": "Gentoo", "flipper_length_mm": {210, 220}})
+p = m.output_table("Predictions")
+print(round(p.column_values("predicted")))
+print(round(p.column_values("single_lower")), round(p.column_values("single_upper")))
+```
+
+```output
+{4783, 5191}
+{4041, 4449} {5526, 5932}
+```
+
+The interval of the **mean** is for the average of many rows with these values. The interval of **one row** is for a single new
+row, so it is wider. The report warns when a value is outside the data.
+
+**Predicted values and residuals** (`add_linear_model_columns`) adds both to the table as columns, for graphs and further work. Rows
+that were excluded, or where Y is missing, get a predicted value too, if they have a value for every X.
+
 ## Overlay: the same analysis for each group
 
 Put a column of groups on **Overlay** (`overlay`) to do the analysis for each group on its own. The groups are drawn together,
@@ -189,7 +281,7 @@ print(fit.column_values("overlay"), round(fit.column_values("r_squared"), 3))
 {"female", "male"} {0.783, 0.749}
 ```
 
-It works for every kind of analysis in this page. When Y and X are both groups, each group of the overlay gets a panel instead
+It works for one and two variables. In a linear model, put the column of groups on X instead. When Y and X are both groups, each group of the overlay gets a panel instead
 of a color. Overlay can have up to 12 groups, and rows where it is missing are left out. The groups of the overlay are not
 tested against each other. In `output_table`, the column that names them is always called `overlay`.
 
@@ -235,6 +327,9 @@ If the analysis had several columns, the rows of all of them are in the table, a
 | Interval of a percent | Wilson's method, without a continuity correction |
 | Quantiles | Linear interpolation, the default in R (type 7) |
 | Line of fit | Least squares. The residual sd divides by n - 2 |
+| Linear model | Least squares, by a QR decomposition. Groups are coded so that their effects add up to 0. Each term has an F test with type III sums of squares |
+| Variance inflation | 1 / (1 - R²) of a term's column on the others. For a term with several columns, the generalized factor of Fox and Monette (1992), with the root of its number of columns |
+| AICc | From the normal likelihood, counting the residual sd as a parameter |
 | Distributions | Maximum likelihood, so the sd of the normal distribution divides by n. Intervals are Wald intervals, worked out for the logarithm of parameters that must be above 0 |
 | Goodness of fit | Anderson-Darling statistic. The p value comes from 2000 samples (of up to 100 values) drawn from the fitted distribution, each fitted again. They are always the same samples, so the p value doesn't change |
 | Smooth curve | Normal kernel, with Silverman's rule for the bandwidth, the default in R |

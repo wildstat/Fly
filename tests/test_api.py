@@ -182,6 +182,17 @@ def test_graphs(api, tmp_path):
     assert {x["name"] for x in api("commands")["graph_types"]} >= {"points", "bars"}
 
 
+def test_linear_model(api):
+    api("tables", {"name": "t", "columns": {"y": [1, 2, 4, 3, 6, 9], "x": [1, 2, 3, 4, 5, 6], "g": list("abaabb")}})
+    made = api("tables/t/linear_model", {"y": "y", "x": ["x", "g"], "interactions": [["x", "g"]], "predict": {"x": [2, 3], "g": "a"}})["result"]
+    assert made["code"] == 't.linear_model("y", x: {"x", "g"}, interactions: {{"x", "g"}}, predict: {"x": {2, 3}, "g": "a"})'
+    assert next(p for p in made["parts"] if p.get("title") == "Predictions")["rows"][1][:2] == [3, "a"]
+    shown = api("run", {"script": 't.linear_model("y", x: {"x", "g"}, predict: {"g": "b"})'})["analysis"]
+    assert shown["settings"]["predict"] == {"g": "b"} and shown["settings"]["interactions"] == []
+    api("tables/t/add_linear_model_columns", {"y": "y", "x": "x"})
+    assert "Predicted y" in [c["name"] for c in api("state")["tables"][0]["columns"]]
+
+
 def test_analyses(api, tmp_path):
     api("tables", {"name": "t", "columns": {"g": ["a", "b", "a", "b"], "x": [1, 2, 3, 5]}})
     made = api("tables/t/two_variable_analysis", {"y": "x", "x": "g"})["result"]

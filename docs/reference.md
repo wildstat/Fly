@@ -141,6 +141,23 @@ Add a column, either empty, with values, or worked out by a formula.
 | `position` (optional) | Where the column goes, counting from 1. Left out, it goes last. |
 | `decimal_mark` (optional) | How decimals are written when type is "number" and the values are text: "." for 1.5, "," for 1,5, or "auto" to decide from the values. If they could be read two ways, such as "1,234", they are refused until you say. |
 
+### add_linear_model_columns
+
+`table.add_linear_model_columns(y, x, interactions: missing, squares: missing, predicted: missing, residuals: missing)`
+
+Add the predicted values and the residuals of a linear model as two columns.
+
+The model is fitted as linear_model does, leaving out excluded rows. Every row that has values for x gets a predicted value, and the excluded ones too. The columns hold ordinary values, and don't change when the data do.
+
+| Setting | Meaning |
+| --- | --- |
+| `y` | The column to explain, as for linear_model. |
+| `x` | The columns that explain it, as for linear_model. |
+| `interactions` (optional) | Pairs of x columns, as for linear_model. |
+| `squares` (optional) | The continuous x columns to square, as for linear_model. |
+| `predicted` (optional) | The name of the column of predicted values. Left out, it is "Predicted" and the name of y. |
+| `residuals` (optional) | The name of the column of residuals, which are y minus the predicted value. Left out, it is "Residual" and the name of y. |
+
 ### delete_columns
 
 `table.delete_columns(columns)`
@@ -319,6 +336,23 @@ What is done depends on what the columns are treated as: continuous y and contin
 | `equal_variances` (optional) | Whether groups are taken to vary equally around their means. If not, Welch's tests are used. |
 | `distributions` (optional) | When comparing means, distributions to fit to each group, which a panel beside the graph shows. Written as for one_variable_analysis. The panel shows the one that fits a group best, and "smooth" as well if it is chosen. |
 | `fits` (optional) | What to fit when x and y are both continuous. One of these or a list: "line", "quadratic", "cubic", "quartic", "quintic", "spline" (a smoothing spline), "bivariate_normal" and "kernel_density". The last two draw contours that hold 50, 75, 90 and 95 percent of the rows. |
+
+### linear_model
+
+`table.linear_model(y, x, interactions: missing, squares: missing, compare_groups_with: "mean", predict: missing)`
+
+Explain one continuous column with several others at the same time, by linear regression.
+
+The effect of each x is worked out with the others held still. The result is a report, with how well the model fits, a test of each term, estimates with 95% intervals, graphs of the residuals, and predictions if they are asked for.
+
+| Setting | Meaning |
+| --- | --- |
+| `y` | The column to explain. It must be continuous. |
+| `x` | The columns that may explain it: one or a list. Each can be continuous or groups. |
+| `interactions` (optional) | Pairs of x columns whose effects depend on each other, such as {{"dose", "age"}, {"dose", "sex"}}, or "all" for every pair. |
+| `squares` (optional) | The continuous x columns whose effect may bend: one, a list, or "all" for each of them. |
+| `compare_groups_with` (optional) | What the estimates of groups are compared with: "mean", the mean of all the groups, or "first", the first group. The fit, the tests of the terms and the predictions are the same. |
+| `predict` (optional) | Values of x to predict y for, such as {"dose": {10, 20}, "sex": "female"}. With several values, every combination is predicted. A continuous x without a value is put at about its mean, and groups without one are all predicted. |
 
 ## New tables
 

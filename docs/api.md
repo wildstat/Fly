@@ -24,7 +24,7 @@ variable.
 | `POST /api/tables/NAME/COMMAND` | Run a command. The answer is in `result` |
 | `POST /api/tables/NAME/graph` | Make a graph. `result` has the picture as `svg`, the `code` that makes it, and `details` such as the line of fit |
 | `POST /api/tables/NAME/save_graph` | Save a graph: its settings, and the `path`. With `"replace": false`, a file already there is kept and `saved` is false |
-| `POST /api/tables/NAME/one_variable_analysis` | Analyze columns. So does `two_variable_analysis`. `result` has the report as `markdown`, and as `parts`: each has a `kind` ("heading", "text", "table" or "graph"), and a table has its `title`, `columns` and exact `rows` |
+| `POST /api/tables/NAME/one_variable_analysis` | Analyze columns. So do `two_variable_analysis` and `linear_model`. `result` has the report as `markdown`, and as `parts`: each has a `kind` ("heading", "text", "table" or "graph"), and a table has its `title`, `columns` and exact `rows` |
 | `POST /api/tables/NAME/save_report` | Save an analysis: `{"analysis": "one_variable_analysis", "settings": {"columns": "sex"}, "path": "sex.md"}`. `replace` works as for `save_graph` |
 | `GET /api/tables` | Every open table and its columns |
 | `GET /api/tables/NAME` | One table |

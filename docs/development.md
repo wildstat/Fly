@@ -18,7 +18,8 @@ window (fly/gui)  other programs     terminal  batch  Python
                      commands (table.py, commands.py)
                                   |
      LLM (llm.py)  analyses (analysis.py)  reports (report.py)  graphs (graph.py, draw.py)
-     columns (column.py)  formulas (formula.py)  statistics (stats.py, distributions.py)  files (files.py)
+     linear models (linear_model.py, model_terms.py)  statistics (stats.py, distributions.py)
+     columns (column.py)  formulas (formula.py)  files (files.py)
 ```
 
 `Table` is the only thing that changes data, and it changes only through methods marked `@command`. The mark gives each
@@ -76,6 +77,10 @@ command in the group "Analyses" that gives a `Report`, and add it to `ANALYSES` 
 | Overlay does the whole analysis again for each group, and puts the tables together (`Overlay.each`) | Every analysis gets it without any code of its own |
 | Intervals are always 95% | One setting fewer, and the usual choice |
 | Variances may differ unless you say otherwise | Welch's tests are right either way, and lose little when the variances are equal |
+| `model_terms.py` holds the terms of a linear model, its matrix and the least squares, and knows nothing of tables or reports | Designed experiments need the same terms. A design has no response yet, so the matrix can be made without one |
+| A linear model never drops a column that is made from others. Effects without a single answer stay empty | A program that drops one picks which effect gets the credit, and the reader may not notice |
+| Type III tests, with groups that add up to 0 and continuous columns centered in squares and interactions | Each test can be said in one line, doesn't depend on the order of the terms, and agrees with the t test of the same term |
+| Interactions are lists of pairs in a script, not a formula | Column names can hold any sign, and `[ ]` stays free |
 | Every pair of groups is compared with allowance for the number of pairs | Leaving that out finds too many differences |
 | A report keeps what it held, but a graph follows its table | A result that changed by itself could not be relied on. The script says if a line would now give other results |
 | The distributions are worked out in Fly itself | SciPy is many times the size of Fly. The tests compare them with published values |
@@ -106,7 +111,8 @@ No test talks to a real LLM. The tests use a made-up provider, and stand-ins for
 ## Limits
 
 - Graphs are saved only as `.svg`. Axes can't yet have their own limits or a log scale.
-- An analysis has one or two columns at a time, and logistic regression two groups. There are no tests of ranks, and no test of
+- Logistic regression has one X and two groups. A linear model has no weights or random effects, interactions of only two columns,
+  and doesn't choose terms by itself. There are no tests of ranks, and no test of
   whether values are normal.
 - Everything is held in memory. A table of a million rows works; tens of millions may not.
 - Fly can't yet open Excel, JMP, SAS or SPSS files. Save them as `.csv` first.

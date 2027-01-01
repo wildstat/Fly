@@ -124,7 +124,7 @@ A graph has its own commands, `save` and `show`. It follows its table: if the da
 
 ## Analyses and reports
 
-`one_variable_analysis` and `two_variable_analysis` give a report. `report("Title")` makes an empty one to put things in:
+`one_variable_analysis`, `two_variable_analysis` and `linear_model` give a report. `report("Title")` makes an empty one to put things in:
 
 ```fly
 penguins = open("penguins.csv")

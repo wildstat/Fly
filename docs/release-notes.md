@@ -3,6 +3,20 @@
 What is new in each version, newest first. Each new version needs a section here. GitHub puts that section on the
 version's release page, as described in [How Fly is built](development.md#releasing-a-version).
 
+## 0.16.0
+
+**New in 0.16.0**
+
+- **Linear model** explains one continuous column with several others at the same time. They can be continuous or groups, with
+  squares and interactions. The report has the fit, a test of each term, estimates with intervals, graphs of the residuals and a
+  warning when columns overlap too much.
+- Type values under **Predict at** to predict Y for them, with intervals. Predicted values and residuals can be added to the table.
+- In a script, `linear_model` and `add_linear_model_columns`. [Analysis](analysis.md#linear-model) explains them.
+
+**Fixed since 0.13.0**
+
+- In GraphIt, a button pressed while the graph was being drawn again, such as after the window changed size, could be refused.
+
 ## 0.13.0
 
 **New in 0.13.0**

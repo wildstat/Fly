@@ -151,6 +151,10 @@ footer.short #commands { flex-basis: 28px; }
 #analysis { flex: 1; min-width: 0; display: flex; }
 #analysis-side { width: 440px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
 #analysis-columns button.put[data-use] { width: 44px; }
+#analysis-side.wide { width: 515px; }
+#analysis-side.wide button.put[data-use] { width: 32px; }
+#analysis-columns .predict { width: 74px; padding: 1px 4px; font-size: 12px; }
+#model-terms { font-size: 12px; max-height: 64px; overflow: auto; }
 #analysis-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 #report { flex: 1; min-height: 0; overflow: auto; background: var(--surface); padding: 4px 18px 24px; }
 #report h1 { font-size: 17px; margin: 12px 0; }

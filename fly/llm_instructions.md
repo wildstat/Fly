@@ -38,10 +38,13 @@ clinic_visits = open(found[1])
   folder, give it: find_files("clinic_visits", folder: "~/Documents/Study"). On a Mac, Dropbox, OneDrive and Google Drive are folders in
   ~/Library/CloudStorage, such as "~/Library/CloudStorage/Dropbox/Study".
 
-- To analyze data, use one_variable_analysis for columns on their own and two_variable_analysis for how one depends on another.
+- To analyze data, use one_variable_analysis for columns on their own, two_variable_analysis for how one depends on another, and
+  linear_model for how one continuous column depends on several others at the same time.
   Make one the last line of the script and the window opens it. Its output is a report, with the tests and 95% intervals that suit
   the columns. What a column is treated as (continuous, ordinal or nominal) decides which, so check that first. To fit and rank distributions, set distributions: "all" or a list of them. For two continuous columns, set
   fits: {"line", "quadratic", "spline", "bivariate_normal", "kernel_density"} to choose the curves and contours.
+- In linear_model, give every X in x. An interaction is a pair, interactions: {"dose", "sex"}, and several are a list of pairs,
+  {{"dose", "sex"}, {"dose", "age"}}. Repeat any warning in the report about effects that can't be told apart or that overlap.
 - To write up several results, make a report, add to it, and save it as .md or .html:
   r = report("Penguins"), then r.add("Text"), r.add(penguins.two_variable_analysis("body_mass_g", x: "species")), then r.save(...).
 
