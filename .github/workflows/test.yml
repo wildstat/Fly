@@ -1,9 +1,10 @@
-name: Test
+name: Test and release
 on: push
 permissions:
   contents: read
+# On a branch, a new push stops the tests of the one before it. On main every push is tested to the end, so no version is missed.
 concurrency:
-  group: test-${{ github.ref }}
+  group: test-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 jobs:
   test:
@@ -16,13 +17,16 @@ jobs:
     env:
       PYTHONUTF8: "1"
     steps:
-      # A plain clone, with nothing from another project to keep up to date.
-      - shell: bash
+      # A plain copy of the pushed commit, with nothing from another project to keep up to date.
+      - &get_code
+        shell: bash
         env:
           TOKEN: ${{ github.token }}
         run: |
+          git init -q .
           git -c credential.helper= -c "credential.helper=!f() { echo username=x-access-token; echo password=$TOKEN; }; f" \
-            clone --depth 1 --branch "$GITHUB_REF_NAME" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+            fetch --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -41,3 +45,17 @@ jobs:
           echo 'print(open(arguments[1]).row_count)' > count.fly
           "$bin/fly" run count.fly "$("$bin/python" -c 'import fly; print(fly.sample())')"
           "$bin/python" -c 'import fly, pathlib; assert (pathlib.Path(fly.__file__).parent / "gui" / "index.html").exists()'
+  # Publishes the version on main once every test above has passed, if that version has no release yet.
+  release:
+    needs: test
+    if: github.repository == 'wildstat/Fly' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Only this job may write to the repository. It installs nothing.
+    permissions:
+      contents: write
+    steps:
+      - *get_code
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/publish_release.py publish

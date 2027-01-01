@@ -128,11 +128,25 @@ the examples in these documents. GitHub runs them all on macOS, Windows and Linu
 
 ## Releasing a version
 
-1. Raise `__version__` in `fly/__init__.py`, and the version in the file names in the README's install steps. A test
-   checks that they match.
-2. Merge into `main`, and wait for the tests to pass there. They also install Fly from a `.zip` like the one people get.
-3. On GitHub, publish a release from `main` with a new tag named after the version, such as `v0.12.2`. Nothing needs to be
-   attached: people install the "Source code (zip)" file that GitHub makes from the tag. A tag made before the merge
-   would give them the older code.
+1. Raise `__version__` in `fly/__init__.py`, and the version in the file names in the README's install steps.
+2. Add a section for the version at the top of [the release notes](release-notes.md), saying what is new and what was
+   removed. Tests check steps 1 and 2. To see the release page's text, run `python tools/publish_release.py`, which
+   publishes nothing.
+3. Merge into `main`. This is the approval: GitHub runs the tests on macOS, Windows and Linux, and if they all pass it
+   publishes the release, with a tag such as `v0.12.2` on the commit it tested. If the version already has a release,
+   nothing is published.
+
+Nothing is attached to a release: people install the "Source code (zip)" file that GitHub makes from the tag. The steps
+are in `.github/workflows/test.yml` and `tools/publish_release.py`.
+
+If a release does not appear, open **Actions** on GitHub and look at the run for the merge:
+
+- If a test failed, fix it and merge the fix. The version is published then.
+- If only `release` failed, press **Re-run failed jobs**. GitHub refuses to publish a commit when the files in
+  `.github/workflows` have changed on `main` since, and running it again does not help then. Publish by hand instead.
+
+To publish by hand, [make a new release](https://github.com/wildstat/Fly/releases/new). Type the new tag, such as
+`v0.12.2`, choose the merged commit as its target, and paste the text that `python tools/publish_release.py` shows. A tag
+made before the merge would give people the older code.
 
 To make a wheel as well, run `python -m build --wheel` (from the `build` package). It goes in `dist`.
