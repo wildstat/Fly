@@ -28,6 +28,8 @@ h2 { font-size: 12px; font-weight: 600; margin: 0 0 6px; }
 #top, #operations, #chooser { font-size: 12px; padding: 4px 10px; background: var(--surface); border-bottom: 1px solid var(--line); }
 #top button, #operations button, #chooser button { padding: 2px 6px; }
 #top, #toolbar, #operations { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+#top, #toolbar { column-gap: 7px; }
+#toolbar button { padding: 2px 5px; }   /* one line in a window 1440 wide, also with a wide font */
 #toolbar fieldset, #operations fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 3px; align-items: center; min-width: 0; }
 #toolbar legend, #operations legend, #tables .label { float: left; padding: 0 2px 0 0; color: var(--quiet); }
 #tables { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
