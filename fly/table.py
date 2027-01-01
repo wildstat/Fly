@@ -6,14 +6,15 @@ from collections import namedtuple
 
 import numpy as np
 
+from . import design_record, stats
 from . import formula as fx
-from . import stats
 from . import values as v
 from .column import MEASURES, Column
 from .commands import command, variable_name
 from .errors import StatError, UnclearNumber, choose, suggest
 
-State = namedtuple("State", "name columns selected excluded")
+# design is what is remembered about an experimental design, as design_record.py describes it, or None
+State = namedtuple("State", "name columns selected excluded design", defaults=(None,))
 Step = namedtuple("Step", "state command code logged")
 
 UNDO_STEPS = 100
@@ -125,6 +126,11 @@ class Table:
     def excluded_rows(self):
         """The numbers of the excluded rows. The first row is 1."""
         return (np.flatnonzero(self._state.excluded) + 1).tolist()
+
+    @property
+    def design(self):
+        """What is remembered about the experimental design that this table was made as, or None."""
+        return self._state.design
 
     @property
     def can_undo(self):
@@ -259,6 +265,11 @@ class Table:
         self._set(columns=tuple(column if c.name == column.name else c for c in self._state.columns))
         if changed:
             self._recalculate({column.name})
+
+    def _keep_design(self, design):
+        """Remember a design for as long as the table has its factors."""
+        self._set(design=design_record.kept(design, self.column_names))
+        return self
 
     def _take(self, index):
         """Keep the rows at these positions, in this order. -1 adds an empty row."""
@@ -702,6 +713,7 @@ class Table:
                     raise StatError(f'"{needed[0]}" is used in the formula for "{c.name}". Delete "{c.name}" too, '
                                     f"or use remove_formula on it first.")
         self._set(columns=tuple(c for c in self._state.columns if c.name not in gone))
+        self._keep_design(self.design)
 
     @command("Columns")
     def rename_column(self, column, name):
@@ -718,6 +730,8 @@ class Table:
             (c.change(name=name) if c is old else c).change(
                 formula=c.formula and fx.rename_in(c.formula, column, name))
             for c in self._state.columns))
+        if self.design:
+            self._set(design=design_record.renamed(self.design, column, name))
 
     @command("Columns")
     def move_column(self, column, position):
@@ -981,6 +995,27 @@ class Table:
         from .linear_model import linear_model
         return linear_model(self, y, x, interactions, squares, compare_groups_with, predict)
 
+    @command("Analyses", kind="query")
+    def evaluate_design(self, factors=None, interactions=None, squares=None, block=None, response=None, high_correlation=0.5):
+        """Show which effects an experimental design can tell apart, and how precisely it estimates them.
+
+        It uses only the settings of the factors, so it works before there are results, and for any table. The result is a report,
+        with the effects that are completely mixed up (aliased), a graph and a list of the correlations between effects, how
+        precise each estimate is, and how effects outside the model would bias it.
+
+        factors: The columns that are factors: one, a list, or a map that also gives the low and high of continuous ones, such as
+            {"Temperature": {150, 200}}. Left out, a design made in Fly uses its own factors, blocks and model.
+        interactions: The pairs of factors whose interaction is in the model, such as {{"A", "B"}, {"A", "C"}}, or "all". The
+            other pairs are looked at as effects outside the model.
+        squares: The continuous factors whose square is in the model: one, a list, or "all". A square needs three different
+            settings or more.
+        block: A column that says which block each run is in.
+        response: A column of results. Only the runs that have one are used, to see what can still be estimated without the others.
+        high_correlation: From which size a correlation is listed as high, above 0 and up to 1.
+        """
+        from .design_evaluation import evaluate_design
+        return evaluate_design(self, factors, interactions, squares, block, response, high_correlation)
+
     # ------------------------------------------------------------ new tables
 
     def _parts(self, columns, rows):
@@ -999,7 +1034,7 @@ class Table:
         if not len(index):
             raise StatError("There are no rows to copy. Select some rows first.")
         return Table(self._new_name(name, f"{self.name} subset"), self._parts(_names(columns) or self.column_names, index),
-                     excluded=self._state.excluded[index])
+                     excluded=self._state.excluded[index])._keep_design(self.design)
 
     @command("New tables", kind="new table")
     def summarize(self, columns=None, by=None, statistics=("count", "mean", "sd"), name=None):
@@ -1176,7 +1211,7 @@ class Table:
         for c in other._parts([x for x in other.column_names if x not in by], right):
             taken = [m.name for m in made]
             made.append(c.change(name=self._clear(c.name if c.name not in taken else f"{c.name} ({other.name})", taken)))
-        return Table(self._new_name(name, f"{self.name} joined"), made)
+        return Table(self._new_name(name, f"{self.name} joined"), made)._keep_design(self.design)
 
     @command("New tables", kind="new table")
     def append(self, other, name=None):

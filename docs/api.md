@@ -21,10 +21,12 @@ variable.
 | --- | --- |
 | `POST /api/open` | Open a file. Settings as for `open` |
 | `POST /api/tables` | Make a table: `{"name": "t", "columns": {"x": [1, 2]}}` |
+| `POST /api/designs/full_factorial_design` | Make an [experimental design](experimental-designs.md) as a table. So do `fractional_factorial_design` and `response_surface_design`. `fractional_factorial_sizes` lists the numbers of runs |
+| `POST /api/draw_design` | Look at a design without making it: `{"design": "full_factorial_design", "settings": {"factors": {"T": [150, 200]}}}`. Answers with its evaluation as `html`, its `code` and its number of `runs` |
 | `POST /api/tables/NAME/COMMAND` | Run a command. The answer is in `result` |
 | `POST /api/tables/NAME/graph` | Make a graph. `result` has the picture as `svg`, the `code` that makes it, and `details` such as the line of fit |
 | `POST /api/tables/NAME/save_graph` | Save a graph: its settings, and the `path`. With `"replace": false`, a file already there is kept and `saved` is false |
-| `POST /api/tables/NAME/one_variable_analysis` | Analyze columns. So do `two_variable_analysis` and `linear_model`. `result` has the report as `markdown`, and as `parts`: each has a `kind` ("heading", "text", "table" or "graph"), and a table has its `title`, `columns` and exact `rows` |
+| `POST /api/tables/NAME/one_variable_analysis` | Analyze columns. So do `two_variable_analysis`, `linear_model` and `evaluate_design`. `result` has the report as `markdown`, and as `parts`: each has a `kind` ("heading", "text", "table" or "graph"), and a table has its `title`, `columns` and exact `rows` |
 | `POST /api/tables/NAME/save_report` | Save an analysis: `{"analysis": "one_variable_analysis", "settings": {"columns": "sex"}, "path": "sex.md"}`. `replace` works as for `save_graph` |
 | `GET /api/tables` | Every open table and its columns |
 | `GET /api/tables/NAME` | One table |

@@ -3,6 +3,19 @@
 What is new in each version, newest first. Each new version needs a section here. GitHub puts that section on the
 version's release page, as described in [How Fly is built](development.md#releasing-a-version).
 
+## 0.18.0
+
+**New in 0.18.0**
+
+- **Design experiment** makes the standard experimental designs: full factorial, two-level fractional factorial, central composite and
+  Box-Behnken, with replicates, center points and blocks. The result is a data table in random run order with empty columns for the
+  results. What the design can tell apart is shown before the table is made.
+- **Evaluate design** shows which effects of any table can't be told apart or are highly correlated, with a graph, how precise the
+  estimates are, and how effects outside the model would bias them.
+- **Linear model** has a button that uses the model that a design was made for.
+- In a script, `full_factorial_design`, `fractional_factorial_design`, `fractional_factorial_sizes`, `response_surface_design` and
+  `evaluate_design`. [Experimental designs](experimental-designs.md) explains them.
+
 ## 0.16.0
 
 **New in 0.16.0**

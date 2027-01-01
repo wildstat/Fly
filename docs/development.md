@@ -18,6 +18,7 @@ window (fly/gui)  other programs     terminal  batch  Python
                      commands (table.py, commands.py)
                                   |
      LLM (llm.py)  analyses (analysis.py)  reports (report.py)  graphs (graph.py, draw.py)
+     designs (designs.py, design_evaluation.py)
      linear models (linear_model.py, model_terms.py)  statistics (stats.py, distributions.py)
      columns (column.py)  formulas (formula.py)  files (files.py)
 ```
@@ -88,6 +89,21 @@ command in the group "Analyses" that gives a `Report`, and add it to `ANALYSES` 
 
 The rules for GraphIt also hold here: columns are chosen with buttons that never change, and the report changes only when a
 button is pressed or a setting is written.
+
+## Experimental designs
+
+`designs.py` makes the runs of a design and gives a data table. `design_evaluation.py` looks at the factor columns of any table and gives
+a report. `design_record.py` holds what a table remembers about its design, and follows its columns when they are renamed or deleted.
+
+| Decision | Reason |
+| --- | --- |
+| One function for each type of design, and one for both response surfaces | Each has only the settings that it uses. Central composite and Box-Behnken answer the same question with the same settings |
+| Factors are written as a map of settings, like the columns of `table` | There is one thing to learn. Numbers or text settle whether a factor is continuous, so there is no setting for it |
+| The evaluation uses the columns, not what the table remembers | It is right for lost, changed and added runs, and the same for a table from a file |
+| The window shows the evaluation of a design before it is made | It is the same report as afterwards, so the numbers can't differ |
+| The random order comes from `random.Random(seed).random()` | Python promises the same numbers in every version. NumPy does not |
+| Aliased effects are found from correlations, not from generators | One way works for every table, and the tests compare it with published alias tables |
+| The model of a fraction below resolution V has only main effects | Its interactions are mixed up with others, so a model with all of them can't be estimated |
 
 ## LLM
 

@@ -16,19 +16,21 @@ const FITS = [["line", "Line"], ["quadratic", "Quadratic"], ["cubic", "Cubic"], 
   ["bivariate_normal", "Bivariate normal"], ["kernel_density", "Kernel density"]];
 const CAPTION = "Press to use a column, and again to take it off. Overlay takes one, the others several.";
 const isAnalysis = view => view in ANALYSES;
-const settingsOf = (name = looking) => (v().analyses ??= {})[name] ??= structuredClone(ANALYSES[name].usual);
+const modelOf = (name = looking) => ANALYSES[name].model;   // for a linear model and a design: the place that holds the columns of the model
+const settingsOf = (name = looking) => (v().analyses ??= {})[name] ??= ANALYSES[name].begin?.() ?? structuredClone(ANALYSES[name].usual);
 const ready = (name, s) => ANALYSES[name].places.every(([k]) => !needed(name, k) || list(s[k]).length);
 const needed = (name, place) => !["overlay", ...(ANALYSES[name].extra ?? [])].includes(place);
 
 let reportKey = "", reportWrong = "", reportAsked = 0, reportShown = null, analysisColumnsKey = "", analysisPath = {};
 
 /* Only the settings that differ from the usual ones, so that the code stays short. */
-const analysisSettings = (name, s) => Object.fromEntries(Object.entries(s).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(ANALYSES[name].usual[k]))
+const analysisSettings = (name, s) => name === "evaluate_design" ? evaluationSettings(s) : shortSettings(name, s);
+const shortSettings = (name, s) => Object.fromEntries(Object.entries(s).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(ANALYSES[name].usual[k]))
   .map(([k, x]) => [k, k === "predict" ? Object.fromEntries(Object.entries(x).map(([c, at]) => [c, at.length === 1 ? at[0] : at])) : k === "distributions" && x.length === DISTRIBUTIONS.length ? "all" : Array.isArray(x) && x.length === 1 ? x[0] : x]));
 
 function openAnalysis({ table: variable, analysis, settings }) {
   current = variable;
-  const all = analysis === "linear_model" ? openModel(settings) : { ...ANALYSES[analysis].usual, ...settings };
+  const all = modelOf(analysis) ? openModel(analysis, settings) : { ...ANALYSES[analysis].usual, ...settings };
   for (const [k] of ANALYSES[analysis].places) if (Array.isArray(ANALYSES[analysis].usual[k])) all[k] = list(all[k]);
   if (all.distributions === "all") all.distributions = DISTRIBUTIONS.map(([k]) => k);
   for (const k of ["distributions", "fits"]) if (k in ANALYSES[analysis].usual) all[k] = list(all[k]);
@@ -39,7 +41,7 @@ function openAnalysis({ table: variable, analysis, settings }) {
 function drawAnalysis() {
   const t = table(), s = settingsOf();
   for (const [k] of ANALYSES[looking].places) if (k !== "interactions") s[k] = Array.isArray(s[k]) ? s[k].filter(column) : s[k] && column(s[k]) ? s[k] : null;   // a column may have been deleted or renamed
-  if (looking === "linear_model") tidyModel(s);
+  if (modelOf()) tidyModel(s);
   drawAnalysisColumns(t, s);
   drawAnalysisSettings(s);
   const name = `${current} ${looking}`;
@@ -53,7 +55,7 @@ function drawAnalysisColumns(t, s) {
   const box = $("analysis-columns"), scroll = box.scrollTop;
   if (key !== analysisColumnsKey) {
     analysisColumnsKey = key;
-    $("analysis-side").classList.toggle("wide", !!predict);
+    $("analysis-side").classList.toggle("wide", !!modelOf());
     box.querySelector("caption").textContent = ANALYSES[looking].caption ?? CAPTION;
     box.querySelector("thead").replaceChildren(
       h("tr", {}, h("th", {}), h("th", { colSpan: places.length + !!predict }, "Use it"), h("th", { colSpan: MEASURES.length }, "Treat it as")),
@@ -71,7 +73,7 @@ function drawAnalysisColumns(t, s) {
           onclick: () => command("set_column", { column: c.name, measure: m }) }))))));
     box.scrollTop = scroll;
   }
-  if (looking === "linear_model") return showModelColumns(box, s);
+  if (modelOf()) return showModelColumns(box, s);
   for (const b of box.querySelectorAll("button[data-use]")) {
     const chosen = list(s[b.dataset.use]);
     b.setAttribute("aria-pressed", b.dataset.name ? chosen.includes(b.dataset.name) : !chosen.length);
@@ -80,7 +82,7 @@ function drawAnalysisColumns(t, s) {
 
 /* Pressing a button uses a column, and pressing it again takes the column off. */
 function useColumn(place, name) {
-  if (looking === "linear_model") return useInModel(place, name);
+  if (modelOf()) return useInModel(place, name);
   const s = settingsOf(), changes = {};
   if (place === "overlay") changes.overlay = s.overlay === name ? null : name;
   else changes[place] = name === null ? [] : s[place].includes(name) ? s[place].filter(x => x !== name) : [...s[place], name];
@@ -108,7 +110,7 @@ function drawAnalysisSettings(s) {
     const distributions = [["All", DISTRIBUTIONS.map(([k]) => k)], ["None", []]].map(([label, all]) =>
       h("button", { type: "button", onclick: () => changeAnalysis({ distributions: all }) }, label)).concat(several("distributions", DISTRIBUTIONS));
     const row = (label, ...parts) => h("div", { className: "row", role: "group", "aria-label": label }, h("span", { className: "label" }, label), parts);
-    if (looking === "linear_model") {
+    if (modelOf()) {
       box.replaceChildren(...modelSettings(row));
     } else if (looking === "one_variable_analysis") {
       const mean = h("input", { id: "test-mean", "aria-label": "Compare the mean with", placeholder: "a number, or leave empty", onchange: () => {
@@ -125,7 +127,7 @@ function drawAnalysisSettings(s) {
     }
   }
   if ($("test-mean") && document.activeElement !== $("test-mean")) $("test-mean").value = s.test_mean ?? "";
-  if (looking === "linear_model") return showModelSettings(s);
+  if (modelOf()) return showModelSettings(s);
   for (const b of box.querySelectorAll("[data-choice]")) b.setAttribute("aria-pressed", s[b.dataset.setting].includes(b.dataset.choice));
   for (const b of box.querySelectorAll("[data-equal]")) b.setAttribute("aria-pressed", b.dataset.equal === String(s.equal_variances));
 }

@@ -12,6 +12,7 @@ same thing in a script as it does in a column.
 
 import datetime as dt
 import glob
+import inspect
 import math
 import os
 import re
@@ -19,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import designs
 from . import formula as fx
 from . import values as v
 from .column import Column
@@ -617,6 +619,24 @@ def make_table(name, columns=None):
         made.append(Column(Table._check_name(key, "column"), type, v.to_array(values, type)))
     out = Table(name, made)
     return _with_origin(out, f"table({code(out.name)}, {code(columns)})" if columns else f"table({code(out.name)})")
+
+
+def _add_design_functions():
+    """The functions that make a design, which have the same settings here and in Python."""
+    def add(function):
+        def make(run, *args, **kwargs):
+            made = function(*args, **kwargs)
+            return run.workspace.add(made) if made.design else made
+        make.__name__, make.__doc__ = f"_{function.__name__}", function.__doc__
+        ours = inspect.signature(function)
+        make.__signature__ = ours.replace(parameters=[inspect.Parameter("run", inspect.Parameter.POSITIONAL_OR_KEYWORD),
+                                                      *ours.parameters.values()])
+        _builtin("Experimental designs")(make)
+    for f in (*designs.DESIGN_FUNCTIONS, designs.fractional_factorial_sizes):
+        add(f)
+
+
+_add_design_functions()
 
 
 @_builtin("Tables")

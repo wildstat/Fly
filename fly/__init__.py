@@ -9,9 +9,12 @@ Fly window and the Fly language.
 """
 
 import builtins as _builtins
+import functools as _functools
 from pathlib import Path as _Path
 
+from . import designs as _designs
 from . import language as _language
+from .designs import fractional_factorial_sizes
 from .errors import StatError
 from .graph import Graph
 from .report import Report
@@ -19,8 +22,9 @@ from .table import Table
 from .values import MISSING_WORDS as _MISSING_WORDS
 from .workspace import Workspace
 
-__version__ = "0.16.0"
-__all__ = ["open", "table", "run", "sample", "report", "StatError", "Graph", "Report", "Table", "Workspace"]
+__version__ = "0.18.0"
+__all__ = ["open", "table", "run", "sample", "report", "full_factorial_design", "fractional_factorial_design",
+           "fractional_factorial_sizes", "response_surface_design", "StatError", "Graph", "Report", "Table", "Workspace"]
 
 
 def open(path, name=None, header=True, missing=_MISSING_WORDS, decimal_mark="auto"):
@@ -36,6 +40,19 @@ def table(name, columns=None):
     out = _language.make_table(name, columns)
     out._record(f"{out.variable} = {out.origin}")
     return out
+
+
+def _recorded(make):
+    """A function that makes a design, whose line is written in the script of the table that it gives."""
+    @_functools.wraps(make)
+    def made(*args, **kwargs):
+        out = make(*args, **kwargs)
+        out._record(f"{out.variable} = {out.origin}")
+        return out
+    return made
+
+
+full_factorial_design, fractional_factorial_design, response_surface_design = map(_recorded, _designs.DESIGN_FUNCTIONS)
 
 
 def report(title):

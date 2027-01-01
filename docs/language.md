@@ -137,6 +137,16 @@ r.save("penguins.md")
 A report has its own commands: `add`, `output_table`, `markdown`, `save` and `show`. It keeps what it held when it was made.
 [Analysis](analysis.md) and [Reports](reports.md) explain them.
 
+## Experimental designs
+
+```fly
+d = response_surface_design({"Temperature": {150, 200}, "Time": {20, 60}}, responses: "Yield", seed: 1)
+print(d.row_count)
+d.evaluate_design().save("design.md")
+```
+
+A design is an ordinary data table. [Experimental designs](experimental-designs.md) explains the types, and how to read the evaluation.
+
 ## Choosing rows
 
 Every command that needs rows takes them in the same ways:

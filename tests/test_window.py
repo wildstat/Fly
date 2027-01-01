@@ -93,7 +93,7 @@ def test_no_menus_or_dropdowns(page, penguins):
 # What each view shows, and the height that may go to the buttons above it in a window of 1440 by 900
 VIEWS = {"Data table": (["#operations", "#chooser", "#grid", "#panel"], 130), "GraphIt": (["#chooser", "#graphit"], 75),
          "One variable": (["#analysis"], 40), "Two variables": (["#analysis"], 40),
-         "Linear model": (["#analysis"], 40)}
+         "Linear model": (["#analysis"], 40), "Design experiment": (["#design"], 40), "Evaluate design": (["#analysis"], 40)}
 
 
 def test_each_view_shows_only_its_own_controls(page, penguins):
@@ -103,7 +103,7 @@ def test_each_view_shows_only_its_own_controls(page, penguins):
         assert [x for x in parts if page.locator(x).is_visible()] == sorted(shown), view
         assert page.locator("main").bounding_box()["y"] <= height, view
         names = page.locator("#toolbar button").evaluate_all("all => all.map(b => b.textContent)")
-        assert names == ["Open", "Save", "Data table", "GraphIt", "One variable", "Two variables", "Linear model", "LLM", "Undo", "Redo", "Quit"]
+        assert names == ["Open", "Save", "Data table", "GraphIt", "One variable", "Two variables", "Linear model", "Design experiment", "Evaluate design", "LLM", "Undo", "Redo", "Quit"]
         for part in ("#toolbar", "#tables", "#counts", "#script", "#commands"):
             expect(page.locator(part)).to_be_visible()
 
@@ -112,7 +112,9 @@ def test_controls_can_be_reached_in_a_small_window(page, penguins):
     page.set_viewport_size({"width": 1024, "height": 640})
     for view, parts in (("Data table", "#toolbar, #operations, #chooser"), ("GraphIt", "#toolbar, #chooser, #graph-columns, #graph-settings, #graph-save"),
                         ("Two variables", "#toolbar, #analysis-columns, #analysis-settings, #report-save"),
-                        ("Linear model", "#toolbar, #analysis-columns, #analysis-settings, #report-save")):
+                        ("Linear model", "#toolbar, #analysis-columns, #analysis-settings, #report-save"),
+                        ("Design experiment", "#toolbar, #design-side, #design-save"),
+                        ("Evaluate design", "#toolbar, #analysis-columns, #analysis-settings, #report-save")):
         press(page, view, "#toolbar")
         for button in page.locator(parts).locator("button").all():
             button.scroll_into_view_if_needed()
@@ -1197,7 +1199,7 @@ def test_an_analysis_from_a_command_opens(page, penguins):
 def test_the_controls_of_analyses_never_change(page, penguins):
     controls = CONTROLS.replace("graph-", "analysis-")
     for view, places in (("One variable", ["Analyze", "Overlay"]), ("Two variables", ["Y", "X", "Overlay"]),
-                         ("Linear model", ["Y", "X", "X²", "X × X"])):
+                         ("Linear model", ["Y", "X", "X²", "X × X"]), ("Evaluate design", ["Factor", "X²", "X × X", "Block", "Response"])):
         press(page, view, "#toolbar")
         before = page.evaluate(controls)
         assert len(before) > 25 and all(b.endswith("false,true") for b in before)
@@ -1301,3 +1303,152 @@ def test_llm_panel_opens_analyses(page, llm):
     page.fill("#llm-request", "describe sex")
     page.keyboard.press("Enter")
     analysis_code(page, 'penguins.one_variable_analysis("sex")')
+
+
+# ------------------------------------------------------------ designing experiments
+
+def design_code(page, code):
+    expect(page.locator("#design-code")).to_have_value(code)
+
+
+def write(page, label, text):
+    page.get_by_label(label, exact=True).fill(text)
+    page.keyboard.press("Tab")
+
+
+def test_design_an_experiment(page, server):
+    """It works before any table is open."""
+    press(page, "Design experiment", "#toolbar")
+    expect(page.locator("#design-report")).to_contain_text("Full factorial")
+    write(page, "Seed", "5")
+    design_code(page, 'full_factorial_design({"Factor 1": {-1, 1}, "Factor 2": {-1, 1}, "Factor 3": {-1, 1}}, seed: 5, name: "Experiment")')
+    write(page, "Name of factor 1", "Temperature")
+    write(page, "Settings of factor 1", "150, 200")
+    write(page, "Units of factor 1", "°C")
+    press(page, "Treat factor 2 as groups")
+    press(page, "Remove factor 3")
+    write(page, "Responses", "Yield, Cost")
+    write(page, "Replicates", "2")
+    design_code(page, 'full_factorial_design({"Temperature": {150, 200}, "Factor 2": {"A", "B"}}, responses: {"Yield", "Cost"}, replicates: 2, '
+                'units: {"Temperature": "°C"}, seed: 5, name: "Experiment")')
+    press(page, "Make the table")
+    expect(page.locator("#message")).to_contain_text("made with 8 runs")
+    expect(head(page, "Yield")).to_be_visible()
+    t = server.session.workspace.tables[0]
+    assert t.column_names == ["Standard order", "Run order", "Temperature", "Factor 2", "Yield", "Cost"] and t.row_count == 8
+    logged(page, 'experiment = full_factorial_design({"Temperature": {150, 200}')
+    press(page, "Evaluate design", "#toolbar")  # begins with the factors and the model of the design
+    analysis_code(page, "experiment.evaluate_design()")
+    expect(page.locator("#model-terms")).to_contain_text("Terms: Temperature, Factor 2, Temperature × Factor 2.")
+
+
+def test_design_a_fraction(page, server):
+    press(page, "Design experiment", "#toolbar")
+    for _ in range(3):
+        press(page, "Add factor")
+    press(page, "Fractional factorial")
+    expect(page.locator("#design-report")).to_contain_text("Press the number of runs")
+    expect(page.locator("[data-runs] small")).to_have_text(["–", "III", "IV", "VI", "–", "–"])
+    press(page, "64 runs")
+    expect(page.locator("#message")).to_contain_text("no standard fraction with 64 runs for 6 factors")
+    press(page, "16 runs")
+    expect(page.locator("#design-report")).to_contain_text("Factor 5 = Factor 1 × Factor 2 × Factor 3")
+    expect(page.locator("#design-report")).to_contain_text("Factor 1 × Factor 2 can't be told apart from Factor 3 × Factor 5")
+    expect(page.locator("#design-report svg")).to_have_count(1)
+    press(page, "Remove factor 6")
+    press(page, "Remove factor 5")
+    expect(page.locator("#design-report")).to_contain_text("Press the number of runs")  # 4 factors have no fraction with 16
+    press(page, "Make the table")
+    expect(page.locator("#message")).to_contain_text("Press the number of runs")
+    assert server.session.workspace.tables == []
+
+
+def test_design_a_response_surface(page, server):
+    press(page, "Design experiment", "#toolbar")
+    write(page, "Seed", "1")
+    press(page, "On the faces")  # chooses the type as well
+    factors = '{"Factor 1": {-1, 1}, "Factor 2": {-1, 1}, "Factor 3": {-1, 1}}'
+    design_code(page, f'response_surface_design({factors}, axial: "face", seed: 1, name: "Experiment")')
+    expect(page.get_by_label("Center points", exact=True)).to_have_value("4")
+    write(page, "Blocks", "2")
+    press(page, "For the blocks")
+    expect(page.locator("#design-report")).to_contain_text("1.826 from the center")
+    write(page, "Distance of the axial points", "1.5")
+    design_code(page, f'response_surface_design({factors}, axial: 1.5, blocks: 2, seed: 1, name: "Experiment")')
+    press(page, "Box-Behnken")
+    expect(page.locator("#design-report")).to_contain_text("can have 1 block")  # the problem is in place of the report
+    write(page, "Blocks", "1")
+    press(page, "Standard", "#design-side")
+    design_code(page, f'response_surface_design({factors}, design: "box_behnken", random_order: false, name: "Experiment")')
+    press(page, "Treat factor 1 as groups")
+    expect(page.locator("#design-report")).to_contain_text("needs continuous factors")
+
+
+def test_mistakes_in_a_design_are_explained(page, server):
+    press(page, "Design experiment", "#toolbar")
+    write(page, "Settings of factor 1", "low, high")
+    expect(page.locator("#design-report")).to_contain_text('"low" is not a number')
+    write(page, "Settings of factor 1", "1, 2")
+    write(page, "Name of factor 2", "Factor 1")
+    expect(page.locator("#design-report")).to_contain_text("two factors called Factor 1")
+    write(page, "Name of factor 2", "<img src=x onerror=alert(1)>")
+    expect(page.locator("#design-report")).to_contain_text("<img src=x")
+    assert page.locator("#design img").count() == 0
+    write(page, "Blocks", "1.5")
+    expect(page.locator("#message")).to_contain_text("Blocks needs a whole number")
+
+
+def test_the_controls_of_a_design_never_change(page, server):
+    """Every control stays where it is, whatever is chosen, and pointing at one shows nothing of its result."""
+    press(page, "Design experiment", "#toolbar")
+    controls = "[...document.querySelectorAll('#design-side button, #design-side input')].map(b => `${b.getAttribute('aria-label') ?? b.textContent},${b.disabled},${b.offsetParent !== null}`)"
+    expect(page.locator("#design-report")).to_contain_text("Full factorial")
+    until(page, "!busy")
+    before = page.evaluate(controls)
+    strip = [re.sub(r"(III|IV|V|–)", "", x) for x in before]
+    for name in ("Fractional factorial", "4 runs", "Central composite", "Rotatable", "On the faces", "Box-Behnken", "Standard", "Random", "Full factorial"):
+        press(page, name, "#design-side")
+        until(page, "!busy")
+        assert [re.sub(r"(III|IV|V|–)", "", x) for x in page.evaluate(controls)] == strip
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if "design" in r.url else None)
+    for button in page.locator("#design-side button").all():
+        button.hover()
+        button.focus()
+    assert asked == []
+
+
+def test_evaluate_any_table(page, penguins):
+    press(page, "Evaluate design", "#toolbar")
+    expect(page.locator("#report")).to_contain_text("Press Factor beside each column")
+    use(page, "Factor", "species")
+    use(page, "Factor", "sex")
+    analysis_code(page, 'penguins.evaluate_design({"species", "sex"})')
+    use(page, "X × X", "sex")
+    use(page, "X × X", "island")
+    use(page, "Block", "year")
+    use(page, "Response", "body_mass_g")
+    analysis_code(page, 'penguins.evaluate_design({"species", "sex", "island"}, interactions: {"sex", "island"}, block: "year", response: "body_mass_g")')
+    use(page, "Block", "sex")  # a column has one place at a time
+    analysis_code(page, 'penguins.evaluate_design({"species", "island"}, block: "sex", response: "body_mass_g")')
+    write(page, "Smallest correlation to list", "0.9")
+    analysis_code(page, 'penguins.evaluate_design({"species", "island"}, block: "sex", response: "body_mass_g", high_correlation: 0.9)')
+    write(page, "Smallest correlation to list", "3")
+    expect(page.locator("#message")).to_contain_text("above 0 and up to 1")
+    press(page, "Use the model of the design")
+    expect(page.locator("#message")).to_contain_text("was not made as a design in Fly")
+
+
+def test_the_model_of_a_design(page, server):
+    page.fill("#commands", 'd = response_surface_design({"A": {1, 3}, "B": {1, 3}}, blocks: 2, seed: 1, name: "D")\n'
+              "d.set_formula(\"Response\", A + B * B + [Standard order] / 50)\nd.evaluate_design(squares: \"A\")")
+    press(page, "Run")
+    analysis_code(page, 'd.evaluate_design(squares: "A")')
+    press(page, "No interactions")
+    analysis_code(page, 'd.evaluate_design(interactions: {}, squares: "A")')
+    press(page, "Use the model of the design")
+    analysis_code(page, "d.evaluate_design()")
+    press(page, "Linear model", "#toolbar")
+    press(page, "Use the model of the design")
+    analysis_code(page, 'd.linear_model("Response", x: {"Block", "A", "B"}, interactions: {"A", "B"}, squares: {"A", "B"})')
+    expect(page.locator("#report")).to_contain_text("Test of each term")

@@ -45,6 +45,10 @@ clinic_visits = open(found[1])
   fits: {"line", "quadratic", "spline", "bivariate_normal", "kernel_density"} to choose the curves and contours.
 - In linear_model, give every X in x. An interaction is a pair, interactions: {"dose", "sex"}, and several are a list of pairs,
   {{"dose", "sex"}, {"dose", "age"}}. Repeat any warning in the report about effects that can't be told apart or that overlap.
+- To plan an experiment, use full_factorial_design, fractional_factorial_design or response_surface_design. They make a table of runs
+  with an empty column for each response. Each factor has a list of settings: {"Temperature": {150, 200}, "Catalyst": {"A", "B"}}. Ask
+  for the settings if you were not told them. fractional_factorial_sizes lists the numbers of runs and their resolution. Then use
+  evaluate_design on the table, and say which effects can't be told apart. It works for any table, if you name the factors.
 - To write up several results, make a report, add to it, and save it as .md or .html:
   r = report("Penguins"), then r.add("Text"), r.add(penguins.two_variable_analysis("body_mass_g", x: "species")), then r.save(...).
 

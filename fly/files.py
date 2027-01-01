@@ -11,6 +11,7 @@ import numpy as np
 
 from . import values as v
 from .column import Column
+from .design_record import check_remembered
 from .errors import StatError, choose
 from .table import Table
 
@@ -185,7 +186,8 @@ def _pack(c):
 
 def write_native(table):
     return json.dumps({"fly_table": FORMAT, "name": table.name, "rows": table.row_count,
-                       "excluded": table.excluded_rows, "columns": [_pack(c) for c in table._state.columns]},
+                       "excluded": table.excluded_rows, **({"design": table.design} if table.design else {}),
+                       "columns": [_pack(c) for c in table._state.columns]},
                       ensure_ascii=False, allow_nan=False, indent=None, separators=(",", ":")) + "\n"
 
 
@@ -203,7 +205,9 @@ def _read_native(raw, path, name):
             columns.append(Column(data=data, order=tuple(order) if order else None, **c))
         excluded = np.zeros(saved["rows"], bool)
         excluded[[x - 1 for x in saved["excluded"]]] = True
-        return Table(name or saved["name"], columns, rows=saved["rows"], excluded=excluded)
+        table = Table(name or saved["name"], columns, rows=saved["rows"], excluded=excluded)
+        table._set(design=check_remembered(saved.get("design"), table.column_names))
+        return table
     except StatError:
         raise
     except (ValueError, KeyError, TypeError, IndexError, AttributeError):

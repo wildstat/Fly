@@ -16,7 +16,7 @@ let current = null;          // variable of the table on show
 let told = new Map();        // how many notes of each table have been shown
 let view = {};               // per table: chosen columns, cell, scroll, pages, widths
 let panel = "column", panelKey = "", busy = 0;
-let looking = "data";        // what the middle of the window shows: "data", "graph" or the name of an analysis
+let looking = "data";        // what the middle of the window shows: "data", "graph", "design" or the name of an analysis
 
 function h(tag, props = {}, ...children) {
   const e = document.createElement(tag);
@@ -143,6 +143,8 @@ const TOOLS = [   // in every view
     ["One variable", () => look("one_variable_analysis"), here, () => looking === "one_variable_analysis"],
     ["Two variables", () => look("two_variable_analysis"), here, () => looking === "two_variable_analysis"],
     ["Linear model", () => look("linear_model"), here, () => looking === "linear_model"],
+    ["Design experiment", () => look("design"), () => true, () => looking === "design"],
+    ["Evaluate design", () => look("evaluate_design"), here, () => looking === "evaluate_design"],
     ["LLM", () => toggleLLM(), () => true, () => llmOpen]],
   ["Edit", ["Undo", () => command("undo"), () => table()?.can_undo], ["Redo", () => command("redo"), () => table()?.can_redo]],
   ["Fly", ["Quit", quit]],
@@ -959,11 +961,12 @@ function draw() {
     for (const k of ["col", "col2"]) w[k] = Math.max(0, Math.min(w[k], t.columns.length - 1));
     for (const k of ["row", "row2"]) w[k] = Math.max(1, Math.min(w[k], t.rows + 1));
   }
-  if (!t) looking = "data";
+  if (!t && looking !== "design") looking = "data";
   $("grid").hidden = $("panel").hidden = $("operations").hidden = looking !== "data";
-  $("chooser").hidden = isAnalysis(looking);   // selecting rows changes the table and a graph, but never a report
+  $("chooser").hidden = isAnalysis(looking) || looking === "design";   // selecting rows changes the table and a graph, but never a report
   $("graphit").hidden = looking !== "graph";
   $("analysis").hidden = !isAnalysis(looking);
+  $("design").hidden = looking !== "design";
   document.querySelector("footer").classList.toggle("short", looking !== "data");
   document.title = t ? `${t.name} - Fly` : "Fly";
   drawTools(); drawTables(); drawCounts(); drawPanel();
@@ -971,6 +974,7 @@ function draw() {
   later();
   if (looking === "graph") drawGraphIt();
   if (isAnalysis(looking)) drawAnalysis();
+  if (looking === "design") drawDesign();
 }
 
 /* Other programs can change the same tables through the API, so look for news. */
