@@ -1,5 +1,5 @@
 "use strict";
-/* One variable and two variable analysis. Columns are chosen with buttons on the left, which are the same whatever is
+/* The analyses. Columns are chosen with buttons on the left, which are the same whatever is
    chosen. The report changes only when a button is pressed or a setting is written. Fly works the report out and writes
    it; this file only shows it. */
 
@@ -14,20 +14,22 @@ const DISTRIBUTIONS = [["normal", "Normal"], ["students_t", "Student's t"], ["lo
   ["beta", "Beta"], ["smooth", "Smooth (kernel density)"]];
 const FITS = [["line", "Line"], ["quadratic", "Quadratic"], ["cubic", "Cubic"], ["quartic", "Quartic"], ["quintic", "Quintic"], ["spline", "Smoothing spline"],
   ["bivariate_normal", "Bivariate normal"], ["kernel_density", "Kernel density"]];
+const CAPTION = "Press to use a column, and again to take it off. Overlay takes one, the others several.";
 const isAnalysis = view => view in ANALYSES;
 const settingsOf = (name = looking) => (v().analyses ??= {})[name] ??= structuredClone(ANALYSES[name].usual);
-const ready = (name, s) => ANALYSES[name].places.every(([k]) => k === "overlay" || s[k].length);
+const ready = (name, s) => ANALYSES[name].places.every(([k]) => !needed(name, k) || list(s[k]).length);
+const needed = (name, place) => !["overlay", ...(ANALYSES[name].extra ?? [])].includes(place);
 
 let reportKey = "", reportWrong = "", reportAsked = 0, reportShown = null, analysisColumnsKey = "", analysisPath = {};
 
 /* Only the settings that differ from the usual ones, so that the code stays short. */
 const analysisSettings = (name, s) => Object.fromEntries(Object.entries(s).filter(([k, x]) => JSON.stringify(x) !== JSON.stringify(ANALYSES[name].usual[k]))
-  .map(([k, x]) => [k, k === "distributions" && x.length === DISTRIBUTIONS.length ? "all" : Array.isArray(x) && x.length === 1 ? x[0] : x]));
+  .map(([k, x]) => [k, k === "predict" ? Object.fromEntries(Object.entries(x).map(([c, at]) => [c, at.length === 1 ? at[0] : at])) : k === "distributions" && x.length === DISTRIBUTIONS.length ? "all" : Array.isArray(x) && x.length === 1 ? x[0] : x]));
 
 function openAnalysis({ table: variable, analysis, settings }) {
   current = variable;
-  const all = { ...ANALYSES[analysis].usual, ...settings };
-  for (const [k] of ANALYSES[analysis].places) if (k !== "overlay") all[k] = list(all[k]);
+  const all = analysis === "linear_model" ? openModel(settings) : { ...ANALYSES[analysis].usual, ...settings };
+  for (const [k] of ANALYSES[analysis].places) if (Array.isArray(ANALYSES[analysis].usual[k])) all[k] = list(all[k]);
   if (all.distributions === "all") all.distributions = DISTRIBUTIONS.map(([k]) => k);
   for (const k of ["distributions", "fits"]) if (k in ANALYSES[analysis].usual) all[k] = list(all[k]);
   (v().analyses ??= {})[analysis] = all;
@@ -36,7 +38,8 @@ function openAnalysis({ table: variable, analysis, settings }) {
 
 function drawAnalysis() {
   const t = table(), s = settingsOf();
-  for (const [k] of ANALYSES[looking].places) s[k] = Array.isArray(s[k]) ? s[k].filter(column) : s[k] && column(s[k]) ? s[k] : null;   // a column may have been deleted or renamed
+  for (const [k] of ANALYSES[looking].places) if (k !== "interactions") s[k] = Array.isArray(s[k]) ? s[k].filter(column) : s[k] && column(s[k]) ? s[k] : null;   // a column may have been deleted or renamed
+  if (looking === "linear_model") tidyModel(s);
   drawAnalysisColumns(t, s);
   drawAnalysisSettings(s);
   const name = `${current} ${looking}`;
@@ -46,22 +49,29 @@ function drawAnalysis() {
 }
 
 function drawAnalysisColumns(t, s) {
-  const { places } = ANALYSES[looking], key = JSON.stringify([current, looking, t.columns.map(c => [c.name, c.measure, c.type])]);
+  const { places, predict } = ANALYSES[looking], key = JSON.stringify([current, looking, t.columns.map(c => [c.name, c.measure, c.type])]);
   const box = $("analysis-columns"), scroll = box.scrollTop;
   if (key !== analysisColumnsKey) {
     analysisColumnsKey = key;
+    $("analysis-side").classList.toggle("wide", !!predict);
+    box.querySelector("caption").textContent = ANALYSES[looking].caption ?? CAPTION;
     box.querySelector("thead").replaceChildren(
-      h("tr", {}, h("th", {}), h("th", { colSpan: places.length }, "Use it"), h("th", { colSpan: MEASURES.length }, "Treat it as")),
-      h("tr", {}, h("th", { scope: "col" }, "Column"), places.map(([, label]) => h("th", { scope: "col" }, label)), MEASURES.map(m => h("th", { scope: "col" }, m))));
+      h("tr", {}, h("th", {}), h("th", { colSpan: places.length + !!predict }, "Use it"), h("th", { colSpan: MEASURES.length }, "Treat it as")),
+      h("tr", {}, h("th", { scope: "col" }, "Column"), places.map(([, label]) => h("th", { scope: "col" }, label)),
+        predict && h("th", { scope: "col" }, "Predict at"), MEASURES.map(m => h("th", { scope: "col" }, m))));
     const put = (place, label, name) => h("td", {}, h("button", { type: "button", className: "put", "data-use": place, "data-name": name ?? "",
       "aria-label": `${label}: ${name ?? "nothing"}`, onclick: () => useColumn(place, name) }));
     box.querySelector("tbody").replaceChildren(
-      h("tr", {}, h("th", { scope: "row", className: "none" }, "Nothing"), places.map(([k, label]) => put(k, label, null)), h("td", { colSpan: MEASURES.length })),
+      h("tr", {}, h("th", { scope: "row", className: "none" }, "Nothing"), places.map(([k, label]) => put(k, label, null)),
+        predict && h("td", {}, h("button", { type: "button", className: "put", "data-use": "predict", "data-name": "", "aria-label": "Predict at: nothing", onclick: () => changeAnalysis({ predict: {} }) })),
+        h("td", { colSpan: MEASURES.length })),
       ...t.columns.map(c => h("tr", {}, h("th", { scope: "row", title: [c.name, c.description].filter(Boolean).join("\n") }, c.name), places.map(([k, label]) => put(k, label, c.name)),
+        predict && h("td", {}, predictBox(c)),
         MEASURES.map(m => h("td", {}, h("button", { type: "button", className: "put treat", "data-measure": m, pressed: c.measure === m, "aria-label": `Treat ${c.name} as ${m}`,
           onclick: () => command("set_column", { column: c.name, measure: m }) }))))));
     box.scrollTop = scroll;
   }
+  if (looking === "linear_model") return showModelColumns(box, s);
   for (const b of box.querySelectorAll("button[data-use]")) {
     const chosen = list(s[b.dataset.use]);
     b.setAttribute("aria-pressed", b.dataset.name ? chosen.includes(b.dataset.name) : !chosen.length);
@@ -70,6 +80,7 @@ function drawAnalysisColumns(t, s) {
 
 /* Pressing a button uses a column, and pressing it again takes the column off. */
 function useColumn(place, name) {
+  if (looking === "linear_model") return useInModel(place, name);
   const s = settingsOf(), changes = {};
   if (place === "overlay") changes.overlay = s.overlay === name ? null : name;
   else changes[place] = name === null ? [] : s[place].includes(name) ? s[place].filter(x => x !== name) : [...s[place], name];
@@ -97,7 +108,9 @@ function drawAnalysisSettings(s) {
     const distributions = [["All", DISTRIBUTIONS.map(([k]) => k)], ["None", []]].map(([label, all]) =>
       h("button", { type: "button", onclick: () => changeAnalysis({ distributions: all }) }, label)).concat(several("distributions", DISTRIBUTIONS));
     const row = (label, ...parts) => h("div", { className: "row", role: "group", "aria-label": label }, h("span", { className: "label" }, label), parts);
-    if (looking === "one_variable_analysis") {
+    if (looking === "linear_model") {
+      box.replaceChildren(...modelSettings(row));
+    } else if (looking === "one_variable_analysis") {
       const mean = h("input", { id: "test-mean", "aria-label": "Compare the mean with", placeholder: "a number, or leave empty", onchange: () => {
         const text = mean.value.trim(), number = Number(text);
         if (text && !Number.isFinite(number)) return say(`"${text}" is not a number.`);
@@ -112,6 +125,7 @@ function drawAnalysisSettings(s) {
     }
   }
   if ($("test-mean") && document.activeElement !== $("test-mean")) $("test-mean").value = s.test_mean ?? "";
+  if (looking === "linear_model") return showModelSettings(s);
   for (const b of box.querySelectorAll("[data-choice]")) b.setAttribute("aria-pressed", s[b.dataset.setting].includes(b.dataset.choice));
   for (const b of box.querySelectorAll("[data-equal]")) b.setAttribute("aria-pressed", b.dataset.equal === String(s.equal_variances));
 }

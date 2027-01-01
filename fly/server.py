@@ -30,7 +30,7 @@ from .table import Table
 GUI = Path(__file__).parent / "gui"
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/graph.js": ("graph.js", "text/javascript"),
-          "/analysis.js": ("analysis.js", "text/javascript"),
+          "/analysis.js": ("analysis.js", "text/javascript"), "/model.js": ("model.js", "text/javascript"),
           "/llm.js": ("llm.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
 SAMPLE = str(file_search.SAMPLE)

@@ -75,7 +75,7 @@ def logged(page, line):
 
 def test_every_command_can_be_reached():
     gui = os.path.join(os.path.dirname(fly.__file__), "gui")
-    source = "".join(open(os.path.join(gui, name), encoding="utf-8").read() for name in ("app.js", "analysis.js"))
+    source = "".join(open(os.path.join(gui, name), encoding="utf-8").read() for name in ("app.js", "analysis.js", "model.js"))
     # The table itself shows column_values, and the panel shows column_settings.
     missing = [c for c in COMMANDS if not re.search(rf'["\']{c}["\']', source)]
     assert missing == ["column_values", "column_settings"]
@@ -92,7 +92,8 @@ def test_no_menus_or_dropdowns(page, penguins):
 
 # What each view shows, and the height that may go to the buttons above it in a window of 1440 by 900
 VIEWS = {"Data table": (["#operations", "#chooser", "#grid", "#panel"], 130), "GraphIt": (["#chooser", "#graphit"], 75),
-         "One variable": (["#analysis"], 40), "Two variables": (["#analysis"], 40)}
+         "One variable": (["#analysis"], 40), "Two variables": (["#analysis"], 40),
+         "Linear model": (["#analysis"], 40)}
 
 
 def test_each_view_shows_only_its_own_controls(page, penguins):
@@ -102,7 +103,7 @@ def test_each_view_shows_only_its_own_controls(page, penguins):
         assert [x for x in parts if page.locator(x).is_visible()] == sorted(shown), view
         assert page.locator("main").bounding_box()["y"] <= height, view
         names = page.locator("#toolbar button").evaluate_all("all => all.map(b => b.textContent)")
-        assert names == ["Open", "Save", "Data table", "GraphIt", "One variable", "Two variables", "LLM", "Undo", "Redo", "Quit"]
+        assert names == ["Open", "Save", "Data table", "GraphIt", "One variable", "Two variables", "Linear model", "LLM", "Undo", "Redo", "Quit"]
         for part in ("#toolbar", "#tables", "#counts", "#script", "#commands"):
             expect(page.locator(part)).to_be_visible()
 
@@ -110,7 +111,8 @@ def test_each_view_shows_only_its_own_controls(page, penguins):
 def test_controls_can_be_reached_in_a_small_window(page, penguins):
     page.set_viewport_size({"width": 1024, "height": 640})
     for view, parts in (("Data table", "#toolbar, #operations, #chooser"), ("GraphIt", "#toolbar, #chooser, #graph-columns, #graph-settings, #graph-save"),
-                        ("Two variables", "#toolbar, #analysis-columns, #analysis-settings, #report-save")):
+                        ("Two variables", "#toolbar, #analysis-columns, #analysis-settings, #report-save"),
+                        ("Linear model", "#toolbar, #analysis-columns, #analysis-settings, #report-save")):
         press(page, view, "#toolbar")
         for button in page.locator(parts).locator("button").all():
             button.scroll_into_view_if_needed()
@@ -1184,7 +1186,8 @@ def test_an_analysis_from_a_command_opens(page, penguins):
 
 def test_the_controls_of_analyses_never_change(page, penguins):
     controls = CONTROLS.replace("graph-", "analysis-")
-    for view, places in (("One variable", ["Analyze", "Overlay"]), ("Two variables", ["Y", "X", "Overlay"])):
+    for view, places in (("One variable", ["Analyze", "Overlay"]), ("Two variables", ["Y", "X", "Overlay"]),
+                         ("Linear model", ["Y", "X", "X²", "X × X"])):
         press(page, view, "#toolbar")
         before = page.evaluate(controls)
         assert len(before) > 25 and all(b.endswith("false,true") for b in before)
@@ -1214,6 +1217,73 @@ def test_reports_never_run_data_as_code(page, api):
     page.locator("#analysis-columns [data-use]").nth(2).click()
     expect(page.locator("#report")).to_contain_text("<script>bad()</script>")
     assert page.locator("#report img, #report script").count() == 0
+
+
+def predict_at(page, name, text):
+    page.get_by_label(f"Predict at: {name}").fill(text)
+    page.keyboard.press("Enter")
+
+
+def test_linear_model(page, penguins):
+    press(page, "Linear model", "#toolbar")
+    expect(page.locator("#report")).to_contain_text("Press Y beside the column to explain")
+    use(page, "Y", "body_mass_g")
+    use(page, "X", "species")
+    analysis_code(page, 'penguins.linear_model("body_mass_g", x: "species")')
+    use(page, "X²", "flipper_length_mm")  # puts it on X as well
+    analysis_code(page, 'penguins.linear_model("body_mass_g", x: {"species", "flipper_length_mm"}, squares: "flipper_length_mm")')
+    use(page, "X × X", "sex")
+    expect(page.locator("#model-terms")).to_contain_text("Now press X × X beside the column that sex interacts with")
+    use(page, "X × X", "species")
+    expect(page.locator("#model-terms")).to_contain_text("Terms: species, flipper_length_mm, sex, flipper_length_mm², sex × species.")
+    analysis_code(page, 'penguins.linear_model("body_mass_g", x: {"species", "flipper_length_mm", "sex"}, interactions: {"sex", "species"}, squares: "flipper_length_mm")')
+    expect(page.locator("#report svg")).to_have_count(3)
+    expect(page.locator("#report")).to_contain_text("Test of each term")
+    use(page, "X × X", "species")
+    use(page, "X × X", "sex")  # the same pair again, the other way round
+    press(page, "No squares")
+    press(page, "First group")
+    analysis_code(page, 'penguins.linear_model("body_mass_g", x: {"species", "flipper_length_mm", "sex"}, compare_groups_with: "first")')
+    expect(page.locator("#report")).to_contain_text("Adelie for species, female for sex")
+    press(page, "Every interaction")
+    press(page, "Every square")
+    expect(page.locator("#model-terms")).to_contain_text("species × flipper_length_mm, species × sex, flipper_length_mm × sex.")
+    use(page, "X", "species")  # takes its interactions off too
+    expect(page.locator("#model-terms")).to_contain_text("Terms: flipper_length_mm, sex, flipper_length_mm², flipper_length_mm × sex.")
+    use(page, "X²", "sex")
+    expect(page.locator("#message")).to_contain_text("treated as groups, which have no square")
+    use(page, "Y", "flipper_length_mm")  # a column can't be both
+    analysis_code(page, 'penguins.linear_model("flipper_length_mm", x: "sex", compare_groups_with: "first")')
+
+
+def test_predictions_of_a_linear_model(page, penguins):
+    press(page, "Linear model", "#toolbar")
+    use(page, "Y", "body_mass_g")
+    use(page, "X", "species")
+    use(page, "X", "flipper_length_mm")
+    predict_at(page, "flipper_length_mm", "200, 210.5")
+    analysis_code(page, 'penguins.linear_model("body_mass_g", x: {"species", "flipper_length_mm"}, predict: {"flipper_length_mm": {200, 210.5}})')
+    expect(page.locator("#report table").last.locator("tbody tr")).to_have_count(6)
+    predict_at(page, "species", '"Gentoo"')
+    expect(page.locator("#report table").last.locator("tbody tr")).to_have_count(2)
+    predict_at(page, "flipper_length_mm", "20x")
+    expect(page.locator("#message")).to_contain_text('"20x" is not a number')
+    predict_at(page, "year", "2007")
+    expect(page.locator("#message")).to_contain_text("Press X beside year first")
+    press(page, "Predict at: nothing")
+    analysis_code(page, 'penguins.linear_model("body_mass_g", x: {"species", "flipper_length_mm"})')
+    press(page, "Add predicted values and residuals")
+    expect(page.locator("#message")).to_contain_text("Residual body_mass_g were added")
+    logged(page, 'penguins.add_linear_model_columns("body_mass_g", x: {"species", "flipper_length_mm"})')
+    assert penguins.column_names[-2:] == ["Predicted body_mass_g", "Residual body_mass_g"]
+
+
+def test_a_linear_model_from_a_command_opens(page, penguins):
+    page.fill("#commands", 'penguins.linear_model("body_mass_g", x: {"bill_length_mm", "sex"}, interactions: "all", squares: "all", predict: {"sex": "male"})')
+    press(page, "Run")
+    analysis_code(page, 'penguins.linear_model("body_mass_g", x: {"bill_length_mm", "sex"}, interactions: {"bill_length_mm", "sex"}, squares: "bill_length_mm", predict: {"sex": "male"})')
+    expect(page.get_by_label("Predict at: sex")).to_have_value("male")
+    expect(page.get_by_role("button", name="Every square")).to_have_attribute("aria-pressed", "true")
 
 
 def test_llm_panel_opens_analyses(page, llm):

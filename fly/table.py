@@ -662,6 +662,29 @@ class Table:
         self.notes += notes
 
     @command("Columns")
+    def add_linear_model_columns(self, y, x, interactions=None, squares=None, predicted=None, residuals=None):
+        """Add the predicted values and the residuals of a linear model as two columns.
+
+        The model is fitted as linear_model does, leaving out excluded rows. Every row that has values for x gets a predicted
+        value, and the excluded ones too. The columns hold ordinary values, and don't change when the data do.
+
+        y: The column to explain, as for linear_model.
+        x: The columns that explain it, as for linear_model.
+        interactions: Pairs of x columns, as for linear_model.
+        squares: The continuous x columns to square, as for linear_model.
+        predicted: The name of the column of predicted values. Left out, it is "Predicted" and the name of y.
+        residuals: The name of the column of residuals, which are y minus the predicted value. Left out, it is "Residual" and
+            the name of y.
+        """
+        from .linear_model import LinearModel
+        model = LinearModel(self, y, x, interactions, squares)
+        about = f"linear model of {model.y.name} on {', '.join(c.name for c in model.x)}"
+        for given, usual, what, data in zip((predicted, residuals), ("Predicted", "Residual"), ("Predicted value", "Residual"),
+                                            model.predicted_rows()):
+            name = self._clear(f"{usual} {model.y.name}", self.column_names) if given is None else self._free(given)
+            self._insert(Column(name, "number", data, description=f"{what} of a {about}", units=model.y.units))
+
+    @command("Columns")
     def delete_columns(self, columns):
         """Delete columns from the table.
 
@@ -936,6 +959,27 @@ class Table:
         """
         from .analysis import two_variables
         return two_variables(self, _names(y, "y"), _names(x, "x"), overlay, bool(equal_variances), distributions, fits)
+
+    @command("Analyses", kind="query")
+    def linear_model(self, y, x, interactions=None, squares=None, compare_groups_with="mean", predict=None):
+        """Explain one continuous column with several others at the same time, by linear regression.
+
+        The effect of each x is worked out with the others held still. The result is a report, with how well the model fits,
+        a test of each term, estimates with 95% intervals, graphs of the residuals, and predictions if they are asked for.
+
+        y: The column to explain. It must be continuous.
+        x: The columns that may explain it: one or a list. Each can be continuous or groups.
+        interactions: Pairs of x columns whose effects depend on each other, such as {{"dose", "age"}, {"dose", "sex"}}, or
+            "all" for every pair.
+        squares: The continuous x columns whose effect may bend: one, a list, or "all" for each of them.
+        compare_groups_with: What the estimates of groups are compared with: "mean", the mean of all the groups, or "first",
+            the first group. The fit, the tests of the terms and the predictions are the same.
+        predict: Values of x to predict y for, such as {"dose": {10, 20}, "sex": "female"}. With several values, every
+            combination is predicted. A continuous x without a value is put at about its mean, and groups without one are
+            all predicted.
+        """
+        from .linear_model import linear_model
+        return linear_model(self, y, x, interactions, squares, compare_groups_with, predict)
 
     # ------------------------------------------------------------ new tables
 
