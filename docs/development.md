@@ -131,7 +131,7 @@ the examples in these documents. GitHub runs them all on macOS, Windows and Linu
 1. Raise `__version__` in `fly/__init__.py`, and the version in the file names in the README's install steps. A test
    checks that they match.
 2. Merge into `main`, and wait for the tests to pass there. They also install Fly from a `.zip` like the one people get.
-3. On GitHub, publish a release from `main` with a new tag named after the version, such as `v0.12.1`. Nothing needs to be
+3. On GitHub, publish a release from `main` with a new tag named after the version, such as `v0.12.2`. Nothing needs to be
    attached: people install the "Source code (zip)" file that GitHub makes from the tag. A tag made before the merge
    would give them the older code.
 

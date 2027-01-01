@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import numpy as np
 
-from . import __version__, language, llm_keys, stats
+from . import __version__, file_search, language, llm_keys, stats
 from . import formula as fx
 from . import values as v
 from .commands import COMMANDS, bind
@@ -33,7 +33,7 @@ STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
           "/analysis.js": ("analysis.js", "text/javascript"),
           "/llm.js": ("llm.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
-SAMPLE = str(Path(__file__).parent / "sample")
+SAMPLE = str(file_search.SAMPLE)
 MAX_ROWS = 10_000
 MAX_BODY = 200_000_000
 
@@ -329,7 +329,7 @@ def folder(path):
         try:
             if p.is_dir():
                 folders.append(p.name)
-            elif p.suffix.lower() in (".flytable", ".csv", ".tsv", ".txt"):
+            elif p.suffix.lower() in file_search.ENDINGS:
                 files.append({"name": p.name, "bytes": p.stat().st_size})
         except OSError:
             continue

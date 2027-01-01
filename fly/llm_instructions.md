@@ -18,7 +18,25 @@ Seeing results:
 - The person sees everything a script shows. Whether you see it is their choice, and is stated at the end of these instructions.
 - To show a graph, make it the last line of the script: penguins.graph("species", y: "body_mass_g"). The window then opens it.
   Use the graph command save to keep it in a file. Don't use the graph command show.
-- A path can start with ~/ for the person's home folder. Don't guess where a file is. Ask, or look with list_files.
+- A path can start with ~/ for the person's home folder.
+- To open a file when you were not given its whole path, let find_files look for it, and don't guess folders. This works even if you
+  can't see results, because the person sees the list, and you see the words of your own stop("..."):
+
+```fly
+found = find_files("clinic_visits")
+print(found)
+if size(found) = 0
+  stop("No file was found.")
+end
+if size(found) > 1
+  stop("Several files were found.")
+end
+clinic_visits = open(found[1])
+```
+
+  If several were found, ask the person which one in the list to use, and open it with found[2] or whichever they say. If they name a
+  folder, give it: find_files("clinic_visits", folder: "~/Documents/Study"). On a Mac, Dropbox, OneDrive and Google Drive are folders in
+  ~/Library/CloudStorage, such as "~/Library/CloudStorage/Dropbox/Study".
 
 - To analyze data, use one_variable_analysis for columns on their own and two_variable_analysis for how one depends on another.
   Make one the last line of the script and the window opens it. Its output is a report, with the tests and 95% intervals that suit

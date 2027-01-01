@@ -10,6 +10,7 @@ class Workspace:
         self.log = []
         self.reports = 0  # how many reports have been given a variable here
         self.last_opened = None  # the path of the last file opened
+        self.last_folder = None  # the folder it was in, unless it was the sample data
         self.naming = None  # the variable a script is about to put the next new table in
 
     def add(self, table):

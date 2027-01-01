@@ -57,6 +57,10 @@ Fly starts with **Names only**. The LLM can still make tables and graphs and sho
 what they mean, because it doesn't see them. Error messages that may hold values are kept from it too. Some commands turn
 values into names: after `split`, the new columns are named after values, and those names are sent.
 
+You can ask for a file by its name, such as "open the clinic visits file". Fly looks for it on your computer, starting in the
+folder that you last opened a file from, and then in your other folders and in cloud folders such as Dropbox. The list of what it
+found is shown to you, and with **Names only** it is not sent. A Mac may ask you whether to let it look in some folders.
+
 With **Names and results**, the LLM can also open any data file that you can open, and see what is in it.
 
 Changing the provider, the model, the key or this choice starts a new conversation. What was sent earlier can't be taken back.

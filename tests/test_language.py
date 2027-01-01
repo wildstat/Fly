@@ -1,7 +1,7 @@
 import pytest
 
 import fly
-from fly import StatError
+from fly import StatError, language
 from fly.language import FACTS, Incomplete, Interpreter, ScriptError, parse
 
 
@@ -248,3 +248,17 @@ def test_help():
     assert "missing" in run('help("open")') and "one line" in run('help("print")')
     with pytest.raises(StatError, match='Did you mean "sort_rows"'):
         run('help("sort_row")')
+
+
+def test_empty_text_is_text():
+    shown = []
+    language.Interpreter(write=shown.append).run('print(join_text("", "a"))\nprint(join_text({"", "b"}, "a"))\nprint("" = "")')
+    assert shown == ["a", '{"a", "ba"}', "1"]
+
+
+def test_a_mistake_in_fly_stops_the_script_with_its_line(monkeypatch):
+    def broken(*args):
+        raise ValueError("oh")
+    monkeypatch.setattr(language, "_calculate", broken)
+    with pytest.raises(StatError, match=r"Line 2: Something went wrong inside Fly \(ValueError\)"):
+        language.Interpreter().run("x = 1\nsqrt(4)")

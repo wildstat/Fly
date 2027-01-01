@@ -100,6 +100,36 @@ def test_a_failed_request_can_be_sent_again(run, fake_llm):
     assert run.llm.state == "ready"
 
 
+def test_a_mistake_in_fly_does_not_end_the_conversation(run, fake_llm, monkeypatch):
+    """Every call gets a result whatever goes wrong, as providers refuse to go on without one."""
+    def broken(*args):
+        raise ValueError("secret detail")
+    monkeypatch.setattr(llm, "describe_tables", lambda tables: "No tables.")
+    monkeypatch.setattr(llm, "reasons_to_ask", broken)
+    fake_llm.answers = [["1", "2"], "Sorry."]
+    assert ask(run) == "Sorry."
+    assert [r.failed for r in fake_llm.asked[-1]["turns"][-1].results] == [True, True]
+    assert "ValueError" in fake_llm.heard() and "secret" not in fake_llm.heard()
+    assert [e["state"] for e in steps(run)] == ["failed", "failed"]
+
+
+@pytest.mark.parametrize("problem", [language.Stopped(), KeyboardInterrupt(), StatError("no")])
+def test_a_step_that_is_cut_short_does_not_end_the_conversation(run, fake_llm, problem):
+    def approve(step):
+        raise problem
+    fake_llm.answers = [['penguins.save("x.csv")', "2"], "Hello again."]
+    with pytest.raises(type(problem)):
+        run.llm.ask("save it", approve)
+    assert len(run.llm.turns[-1].results) == 2 and steps(run)[0]["state"] == "failed"
+    assert ask(run) == "Hello again." and run.llm.state == "ready"
+
+
+def test_the_llm_sees_its_own_words_but_no_data(run, fake_llm):
+    fake_llm.answers = [['stop("No file was found.")'], ['x = penguins.column_values("island")[1]\nif x = "Torgersen"\n  stop(x)\nend'], "Done."]
+    ask(run)
+    assert "No file was found." in fake_llm.heard(1) and "not shared with you" in fake_llm.heard(2)
+
+
 # ---------------------------------------------------------------- what is sent
 
 def test_values_are_sent_only_when_results_are_shared(run, fake_llm):
@@ -158,9 +188,10 @@ def test_instructions():
 
 def test_examples_in_the_instructions_work(tmp_path, monkeypatch):
     (tmp_path / "penguins.csv").write_bytes(Path(fly.sample()).read_bytes())
+    (tmp_path / "clinic_visits.csv").write_text("a\n1\n")
     monkeypatch.chdir(tmp_path)
     examples = re.findall(r"```fly\n(.*?)```", llm.instructions("names"), re.DOTALL)
-    assert len(examples) == 2
+    assert len(examples) == 3
     for code in examples:
         language.Interpreter(write=lambda text: None).run(code)
 
@@ -643,3 +674,87 @@ def test_a_new_key_starts_a_new_conversation(run, fake_llm):
     assert run.llm.turns
     run.llm.save_key(fake_llm, "abc")
     assert not run.llm.turns and not run.llm.events
+
+
+# ---------------------------------------------------------------- opening a file by its name
+
+SEARCH = '''found = {}
+for folder in {"", "data/", "~/", "~/Documents/", "~/Downloads/", "~/Desktop/"}
+  for ending in {".flytable", ".csv", ".tsv", ".txt"}
+    path = join_text(folder, "clinic_visits", ending)
+    if file_exists(path) = 1
+      found = join_lists(found, path)
+    end
+  end
+end
+if size(found) = 0
+  stop("No clinic_visits file was found in the places searched.")
+end
+if size(found) > 1
+  print(found)
+  stop("More than one clinic_visits file was found.")
+end
+clinic_visits = open(found[1])
+print(clinic_visits)'''
+FIND = '''found = find_files("clinic_visits")
+print(found)
+if size(found) = 0
+  stop("No file was found.")
+end
+clinic_visits = open(found[1])'''
+
+
+@pytest.fixture
+def dropbox(tmp_path, monkeypatch):
+    """A home folder like a Mac's, with a file deep inside Dropbox."""
+    home = tmp_path / "home"
+    folder = home / "Library" / "CloudStorage" / "Dropbox" / "Research" / "Visits" / "files-to-open"
+    folder.mkdir(parents=True)
+    (folder / "clinic_visits.csv").write_text("Patient ID,Age\n00001,22\n00002,20\n")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.chdir(home)
+    return folder
+
+
+@pytest.mark.parametrize("name", ["claude", "chatgpt", "grok"])
+def test_opening_a_file_by_its_name(run, dropbox, monkeypatch, name):
+    """A conversation that a person had: the second step failed inside Fly, and then nothing more could be asked."""
+    provider = llm_providers.PROVIDERS[name]
+    monkeypatch.setenv(provider.key_variable, "test-key")
+    s = HTTPServer(("127.0.0.1", 0), Anthropic if name == "claude" else Responses)
+    s.requests, s.answers, number = [], [], iter("abcdef")
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    address = f"http://127.0.0.1:{s.server_address[1]}"
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", address)
+    monkeypatch.setenv("OPENAI_BASE_URL", address + "/v1")
+    monkeypatch.setattr(llm_providers.PROVIDERS["grok"], "address", address + "/v1")
+
+    def step(script):
+        if name != "claude":
+            return response({**calls(script), "call_id": next(number)})
+        return 200, ([{"type": "tool_use", "id": next(number), "name": "run_fly_script", "input": {"purpose": "", "script": script}}], "tool_use")
+
+    def reply(text):
+        return response(says(text)) if name != "claude" else (200, ([{"type": "text", "text": text}], "end_turn"))
+    s.answers = [step('print(list_files("~/*clinic_visits*"))'), step(SEARCH), reply("No file was found. Which folder is it in?"),
+                 step(FIND), reply("It is open."), step('clinic_visits.graph("Age")'), reply("Here it is.")]
+    run.llm.set(provider=name)
+    try:
+        assert ask(run, "open the clinic_visits data file") == "No file was found. Which folder is it in?"
+        assert "No clinic_visits file was found in the places searched." in json.dumps(s.requests[-1][1])
+        assert ask(run, "it is in the Dropbox folders, under Research") == "It is open."
+        assert ask(run, "make a graph of the data that is informative") == "Here it is."
+    finally:
+        s.shutdown()
+        s.server_close()
+    assert [e["state"] for e in steps(run)] == ["done", "failed", "done", "done"] and steps(run)[-1]["graph"]
+    assert [t.name for t in run.workspace.tables] == ["penguins", "clinic_visits"]
+    sent = json.dumps([body for _, body, *_ in s.requests])
+    assert "files-to-open" not in sent and "00001" not in sent  # only names of tables and columns are shared
+    for _, body, *_ in s.requests:  # a result comes straight after each call
+        items = [x for m in body.get("messages", ()) for x in (m["content"] if isinstance(m["content"], list) else [])] or body.get("input", [])
+        asked = [x.get("call_id") or x.get("id") for x in items if x.get("type") in ("tool_use", "function_call")]
+        got = [x.get("call_id") or x.get("tool_use_id") for x in items if x.get("type") in ("tool_result", "function_call_output")]
+        assert asked == got

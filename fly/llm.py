@@ -127,6 +127,7 @@ def reasons_to_ask(steps, interpreter):
 
 
 _ABOUT_NAMES = re.compile(
+    r"Something went wrong inside Fly |Looking for |There is no folder |"
     r"There is no (column|command|function|help|open table) |There is already a |Nothing is called |There are two columns |A table has no |"
     r"\w+ (has no setting|needs the name|is a (table )?command|has no named)|\w+: .* Its settings are")
 
@@ -134,6 +135,8 @@ _ABOUT_NAMES = re.compile(
 def error_for_llm(error, known, share):
     """An error in words that hold no data, unless results are shared. known is text that the LLM has seen already."""
     message, line = getattr(error, "message", str(error)), getattr(error, "line", None)
+    if message in re.findall(r'\bstop\("([^"]*)"\)', known):  # the LLM's own words
+        return str(error)
     if share == "results" or isinstance(error, language.Incomplete) or (
             _ABOUT_NAMES.match(message) and all(x in known for x in re.findall(r'"([^"]*)"', message))):
         return str(error)
@@ -322,14 +325,16 @@ class Conversation:
                     return answer
                 if turn.text:
                     self.events.append({"kind": "reply", "text": turn.text})
-                results = []
-                for call in turn.calls:
-                    text, failed = ("The person stopped this before it ran.", True) if stopped() else \
-                        self._step(call, approve, tell, forward, echo, inside)
-                    results.append(Result(call.id, text, failed))
-                with self.lock:
-                    results[-1] = Result(results[-1].id, self._with_tables(results[-1].text), results[-1].failed)
-                self._say(Turn("tools", results=tuple(results)))
+                results = {c.id: Result(c.id, "The person stopped this before it ran.", True) for c in turn.calls}
+                try:
+                    for call in turn.calls:
+                        if not stopped():
+                            results[call.id] = Result(call.id, "This was cut short, so it may not have finished.", True)
+                            results[call.id] = Result(call.id, *self._step(call, approve, tell, forward, echo, inside))
+                    with self.lock:
+                        results[call.id] = Result(call.id, self._with_tables(results[call.id].text), results[call.id].failed)
+                finally:  # whatever happened, each call gets a result: no provider goes on with a conversation that lacks one
+                    self._say(Turn("tools", results=tuple(results.values())))
                 if stopped():
                     raise language.Stopped()
             raise StatError(f"{self.provider.title} has run {MAX_STEPS} steps without finishing. Ask it to carry on if that is right.")
@@ -405,6 +410,19 @@ class Conversation:
                 "script": script.strip("\n"), "output": "", "error": None, "graph": None, "analysis": None, "new_tables": [],
                 "state": "running", "reasons": []}
         self.events.append(step)
+        try:
+            return self._try_step(step, script, approve, tell, forward, echo, inside)
+        except (StatError, language.Stopped):
+            step.update(state="failed", error="Stopped.")
+            raise
+        except Exception as e:  # a mistake in Fly. The LLM can go on, perhaps in another way.
+            step.update(state="failed", error=f"Something went wrong inside Fly ({type(e).__name__}).")
+            return f"{step['error']} Some of the script may have been done.", True
+        except BaseException:
+            step.update(state="failed", error="Stopped.")
+            raise
+
+    def _try_step(self, step, script, approve, tell, forward, echo, inside):
         try:
             steps = language.parse(script)
         except StatError as e:

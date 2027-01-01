@@ -24,9 +24,11 @@ from . import values as v
 from .column import Column
 from .commands import COMMANDS, Command, bind
 from .errors import StatError, suggest
+from .file_search import SAMPLE, find_files
 from .formula import Formula
 from .graph import GRAPH_COMMANDS, Graph
 from .report import REPORT_COMMANDS, Report
+from .settings import read_settings
 from .table import Table, _guess_type
 from .workspace import Workspace
 
@@ -513,10 +515,14 @@ def _vec(value, n):
         type = _guess_type(value)
         if type == "text" and not all(x is None or isinstance(x, str) for x in value):
             raise StatError("This list mixes text with other values, so it can't be used in a calculation.")
+        if type == "text" or "" in value:  # empty text is missing in a table, but in a script it is text like any other
+            out = v.empty("text", n)
+            out[:] = value
+            return fx.Vec("text", out)
         return fx.Vec(type, v.to_array(value, type))
     if value is None:
         return fx.Vec(None, v.empty("number", n))
-    type = _guess_type([value])
+    type = "text" if isinstance(value, str) else _guess_type([value])  # even when it is empty
     if isinstance(value, bool):
         value = float(value)
     return fx.Vec(type, np.full(n, v.to_stored(value, type) if value != "" else "", dtype=v.empty(type, 0).dtype), value)
@@ -565,6 +571,8 @@ def _open(run, path, name=None, header=True, missing=v.MISSING_WORDS, decimal_ma
     settings = path, name, header, missing, decimal_mark
     opened = run.workspace.add(_with_origin(open_file(*settings), _open_code(*settings)))
     run.workspace.last_opened = os.path.abspath(os.path.expanduser(path))
+    if Path(run.workspace.last_opened).parent != SAMPLE:
+        run.workspace.last_folder = os.path.dirname(run.workspace.last_opened)
     return opened
 
 
@@ -683,6 +691,24 @@ def _list_files(run, pattern):
     pattern: A file name in which * stands for anything, such as "data/*.csv".
     """
     return sorted(glob.glob(str(Path(_text(pattern, "list_files")).expanduser())))
+
+
+@_builtin("Files")
+def _find_files(run, name, folder=None):
+    """The data files with a name, wherever they are, as a list. The list is empty if there are none.
+
+    Capitals, spaces, _ and - make no difference, and the ending can be left out. If no name fits, files whose names contain it are given.
+
+    name: The name of the file, or part of it, such as "clinic visits".
+    folder: The folder to look in, with every folder inside it. Left out, Fly looks where a file was last opened, then in the
+        current folder, Desktop, Documents, Downloads, cloud folders such as Dropbox, and the rest of the home folder. It stops at
+        the first place that has the file.
+    """
+    first = [run.workspace.last_folder, read_settings().get("open_folder")]
+    found = find_files(_text(name, "find_files"), None if folder is None else _text(folder, "find_files"), first, lambda: run.cancelled)
+    if run.cancelled:
+        raise Stopped()
+    return found
 
 
 @_builtin("Files")
@@ -940,6 +966,10 @@ class Interpreter:
                 raise ScriptError(str(e), step[1]) from None
             except MemoryError:
                 raise ScriptError("There is not enough memory for this.", step[1]) from None
+            except (Stopped, _Return, RecursionError):
+                raise
+            except Exception as e:  # a mistake in Fly. The script stops as it does for any other problem, and says where.
+                raise ScriptError(f"Something went wrong inside Fly ({type(e).__name__}).", step[1]) from e
             if echo and step[0] == "expression" and value is not None:
                 echo(value)
 

@@ -637,6 +637,19 @@ The files that match a pattern, as a list in alphabetical order.
 | --- | --- |
 | `pattern` | A file name in which * stands for anything, such as "data/*.csv". |
 
+### find_files
+
+`find_files(name, folder: missing)`
+
+The data files with a name, wherever they are, as a list. The list is empty if there are none.
+
+Capitals, spaces, _ and - make no difference, and the ending can be left out. If no name fits, files whose names contain it are given.
+
+| Setting | Meaning |
+| --- | --- |
+| `name` | The name of the file, or part of it, such as "clinic visits". |
+| `folder` (optional) | The folder to look in, with every folder inside it. Left out, Fly looks where a file was last opened, then in the current folder, Desktop, Documents, Downloads, cloud folders such as Dropbox, and the rest of the home folder. It stops at the first place that has the file. |
+
 ### file_exists
 
 `file_exists(path)`
