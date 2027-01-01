@@ -3,6 +3,21 @@
 What is new in each version, newest first. Each new version needs a section here. GitHub puts that section on the
 version's release page, as described in [How Fly is built](development.md#releasing-a-version).
 
+## 0.13.0
+
+**New in 0.13.0**
+
+- Each view shows only its own controls. The buttons for cells, rows, columns and new tables are shown only with the data table,
+  and **Select rows where** only with the data table and GraphIt.
+- The controls take less room, so more of the window is left for the data, the graph or the report. The settings of a graph or an
+  analysis are now on the left, below the columns.
+- The LLM's settings have a place of their own. Press **LLM settings** in the LLM panel. The rest of the time the panel is left
+  to the conversation, with one line that says which LLM it is and what it sees.
+
+**Changed since 0.12.4**
+
+- To exclude rows that you selected in a graph, press **Data table** first. **Undo** and **Redo** are in every view.
+
 ## 0.12.4
 
 **New in 0.12.4**

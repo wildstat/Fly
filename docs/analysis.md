@@ -5,7 +5,7 @@ on another. What is done depends only on what the columns are treated as, so the
 
 In the window, press **One variable** or **Two variables**, then press a button beside each column to use it. Press it again
 to take the column off. Under **Treat it as**, change whether a column is an amount (continuous) or groups (ordinal or
-nominal). The report is worked out again each time you press a button or the data change.
+nominal). The settings are below the columns. The report is worked out again each time you press a button or the data change.
 
 In a script:
 

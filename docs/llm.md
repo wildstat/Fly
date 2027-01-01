@@ -21,7 +21,8 @@ provider has a key of its own:
 A subscription to the company's own app, such as Claude Pro or ChatGPT Plus, does not work here. Keys are paid for separately.
 
 1. Make a key at the company's page above.
-2. Press **LLM** at the top of the window, press the provider, paste the key, and press **Save key**.
+2. Press **LLM** at the top of the window. Without a key, it opens at **LLM settings**. Press the provider, paste the key, and press
+   **Save key**.
 
 You can save a key for each provider, and change between them.
 
@@ -32,14 +33,24 @@ variable above works too, and suits batch mode.
 
 ## In the window
 
-Press **LLM**. The panel stays beside the data table and GraphIt. Write what you want, and press **Ask** or the Enter key.
+Press **LLM**. The panel stays beside the data table, GraphIt and the analyses. Write what you want, and press **Ask** or the Enter key.
+A line above the conversation says which LLM you are using and what it sees.
+
+Three buttons at the top of the panel choose what it shows:
+
+| Button | Shows |
+| --- | --- |
+| Conversation | What was said and done |
+| Everything sent | The exact text that left your computer |
+| LLM settings | The provider, model, key, what the LLM sees and when it asks first |
+
+These are the controls:
 
 | Control | Does |
 | --- | --- |
 | Provider, Model | Choose the LLM. A model without a button can be written by name |
 | Claude sees, ChatGPT sees or Grok sees | What is sent, explained below |
 | Ask me | When Fly waits for your agreement, explained below |
-| Conversation, Everything sent | Show what was said and done, or the exact text that left your computer |
 | Stop | Stops at once, whether the LLM is thinking or a step is running |
 | New conversation | The LLM forgets what was said before |
 
