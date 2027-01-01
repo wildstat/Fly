@@ -6,6 +6,7 @@ import shutil
 import sys
 from urllib.parse import parse_qs, urlparse
 
+import openpyxl
 import pytest
 
 import fly
@@ -1221,3 +1222,39 @@ def test_llm_panel_opens_analyses(page, llm):
     page.fill("#llm-request", "describe sex")
     page.keyboard.press("Enter")
     analysis_code(page, 'penguins.one_variable_analysis("sex")')
+
+
+def test_choosing_a_sheet(page, server, tmp_path):
+    wb = openpyxl.Workbook()
+    wb.active.title = "Week 1"
+    wb.active.append(["a"])
+    wb.active.append([1])
+    for row in (["Title"], ["Made", "in May"], ["b", "c"], [2, 3]):
+        (wb["Week 2"] if "Week 2" in wb.sheetnames else wb.create_sheet("Week 2")).append(row)
+    wb.save(tmp_path / "study.xlsx")
+    (tmp_path / "bad.xlsx").write_text("not a zip")
+    (tmp_path / "x.csv").write_text("a\n1\n")
+    panel, sheets = page.locator("#panel"), page.get_by_role("group", name="Sheet")
+
+    def start():
+        press(page, "Open", "#toolbar")
+        panel.get_by_label("Folder", exact=True).fill(str(tmp_path))
+        press(page, "Go", "#panel")
+    start()
+    expect(sheets).to_contain_text("Choose an Excel file")
+    pick(page, "x.csv").click()
+    expect(sheets).to_contain_text("no sheets")
+    pick(page, "bad.xlsx").click()
+    expect(sheets).to_contain_text("damaged")
+    pick(page, "study.xlsx").click()
+    expect(sheets.get_by_role("button")).to_have_text(["Week 1", "Week 2"])
+    expect(sheets.get_by_role("button", name="Week 1")).to_have_attribute("aria-pressed", "true")
+    press(page, "Week 2", "#panel")
+    panel.get_by_label("First row").fill("3")
+    panel.locator(".do .main").click()
+    expect(head(page, "c")).to_be_visible()
+    logged(page, 'sheet: "Week 2", first_row: 3)')
+    start()
+    pick(page, "study.xlsx").dblclick()
+    expect(head(page, "a")).to_be_visible()
+    assert [t.name for t in server.session.workspace.tables] == ["study Week 2", "study Week 1"]

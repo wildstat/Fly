@@ -30,6 +30,15 @@ end
 
 If something goes wrong, the message goes to the error stream and the exit status is 1. Otherwise it is 0.
 
+An Excel file works the same way. To go through all of its sheets, use `list_sheets`:
+
+```
+for name in list_sheets(arguments[1])
+  t = open(arguments[1], sheet: name)
+  print(t.name, t.row_count)
+end
+```
+
 ## From the window to batch
 
 The window keeps the script of everything you do. Press **Save script**, and `fly run` repeats it exactly. Edits made to one

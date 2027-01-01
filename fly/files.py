@@ -9,10 +9,11 @@ from pathlib import Path
 
 import numpy as np
 
+from . import excel
 from . import values as v
 from .column import Column
 from .errors import StatError, choose
-from .table import Table
+from .table import Table, _whole
 
 TEXT_KINDS = {".csv": ",", ".tsv": "\t", ".txt": None}
 FORMAT = 1
@@ -30,24 +31,76 @@ def _explain(error, path, doing):
     return StatError(f'Can\'t {doing} "{path}": {reasons.get(type(error), error.strerror or error)}.')
 
 
-def open_table(path, name=None, header=True, missing=v.MISSING_WORDS, decimal_mark="auto"):
+def open_table(path, name=None, header=True, missing=v.MISSING_WORDS, decimal_mark="auto", sheet=None, first_row="auto"):
     choose(decimal_mark, v.DECIMAL_MARKS, "decimal mark")
-    table = _open(path, name, header, missing, decimal_mark)
+    first_row = None if first_row == "auto" else _whole(first_row, "The first row", 1, 1_000_000_000)
+    table = _open(path, name, header, missing, decimal_mark, sheet, first_row)
     table._saved = table._state
     return table
 
 
-def _open(path, name, header, missing, decimal_mark):
+def _open(path, name, header, missing, decimal_mark, sheet, first_row):
     path = _path(path)
+    kind = path.suffix.lower()
+    if kind in excel.ENDINGS:
+        return _open_excel(path, name, header, missing, sheet, first_row)
+    if sheet is not None:
+        raise StatError(f'"{path.name}" has no sheets to choose from. Only Excel files do.')
     try:
         raw = path.read_bytes()
     except OSError as e:
         raise _explain(e, path, "open") from None
-    if path.suffix.lower() == ".flytable":
+    if kind == ".flytable":
         return _read_native(raw, path, name)
-    if path.suffix.lower() not in TEXT_KINDS:
-        raise StatError(f'Can\'t open "{path.name}". Fly opens .csv, .tsv, .txt and .flytable files.')
-    return read_text(raw, name or path.stem, TEXT_KINDS[path.suffix.lower()], header, missing, decimal_mark)
+    if kind in (".xls", ".xlsb"):
+        raise StatError(f'Can\'t open "{path.name}". In Excel, save it as an Excel Workbook (.xlsx) first.')
+    if kind not in TEXT_KINDS:
+        raise StatError(f'Can\'t open "{path.name}". Fly opens .xlsx, .xlsm, .csv, .tsv, .txt and .flytable files.')
+    return read_text(raw, name or path.stem, TEXT_KINDS[kind], header, missing, decimal_mark, first_row)
+
+
+def _open_excel(path, name, header, missing, sheet, first_row):
+    if sheet is not None and not isinstance(sheet, str):
+        raise StatError("Give the sheet by its name, in quotes.")
+    try:
+        called, titles, columns, notes, column_notes = excel.read_excel(path, sheet, header, first_row, _missing_words(missing))
+    except OSError as e:
+        raise _explain(e, path, "open") from None
+    names, name_notes = _column_names(titles, header)
+    notes += name_notes + [f'"{x}" was {note}.' for x, note in zip(names, column_notes) if note]
+    name = name or (f"{path.stem} {called}" if called else path.stem)
+    return Table(name, [c.change(name=x) for c, x in zip(columns, names)], notes=notes)
+
+
+def sheets(path):
+    """The names of the sheets in an Excel file, and the one that is opened if none is chosen."""
+    path = _path(path)
+    if path.suffix.lower() not in excel.ENDINGS:
+        raise StatError(f'"{path.name}" has no sheets. Only Excel files (.xlsx and .xlsm) do.')
+    try:
+        return excel.sheets(path)
+    except OSError as e:
+        raise _explain(e, path, "open") from None
+
+
+def _missing_words(missing):
+    return {"", *([missing] if isinstance(missing, str) else missing or ())}
+
+
+def _column_names(given, header):
+    """Names for the columns of a file, all different, and notes about those that had to be made up."""
+    final, used, notes = [], set(), []
+    for i, x in enumerate(given):
+        neat = " ".join(x.split())
+        x = neat or f"Column {i + 1}"
+        base, k = x, 2
+        while x in used:
+            x, k = f"{base} {k}", k + 1
+        if x != neat and header:
+            notes.append(f'Column {i + 1} was named "{x}" because its name was {"repeated" if neat else "blank"}.')
+        final.append(x)
+        used.add(x)
+    return final, notes
 
 
 def _decode(raw):
@@ -103,11 +156,11 @@ def _choose_marks(columns, delimiter, decimal_mark):
     return marks, notes
 
 
-def read_text(raw, name, delimiter=None, header=True, missing=v.MISSING_WORDS, decimal_mark="auto"):
+def read_text(raw, name, delimiter=None, header=True, missing=v.MISSING_WORDS, decimal_mark="auto", first_row=None):
     """Read delimited text, deciding each column's type from all of its values."""
-    text = _decode(raw)
-    missing = {missing} if isinstance(missing, str) else set(missing or ())
-    missing.add("")
+    text, missing, above = _decode(raw), _missing_words(missing), (first_row or 1) - 1
+    if above:
+        text = "".join(io.StringIO(text, newline="").readlines()[above:])
     if delimiter != "\t":
         delimiter = _delimiter(text, decimal_mark)
     csv.field_size_limit(10_000_000)
@@ -115,9 +168,9 @@ def read_text(raw, name, delimiter=None, header=True, missing=v.MISSING_WORDS, d
     try:
         for row in reader:
             rows.append(row)
-            lines.append(reader.line_num)
+            lines.append(reader.line_num + above)
     except csv.Error as e:
-        raise StatError(f'Can\'t read "{name}" at line {reader.line_num}: {e}.') from None
+        raise StatError(f'Can\'t read "{name}" at line {reader.line_num + above}: {e}.') from None
     while rows and not rows[-1]:
         rows.pop()
     wide = max(map(len, rows), default=0)
@@ -126,7 +179,6 @@ def read_text(raw, name, delimiter=None, header=True, missing=v.MISSING_WORDS, d
         rows, lines = [r for r, _ in kept], [k for _, k in kept]
     if not rows:
         raise StatError(f'"{name}" is empty.')
-    notes = []
     if header:
         names, rows, lines = [x.strip() for x in rows[0]], rows[1:], lines[1:]
     else:
@@ -135,15 +187,7 @@ def read_text(raw, name, delimiter=None, header=True, missing=v.MISSING_WORDS, d
         if len(row) > len(names):
             if any(x.strip() for x in row[len(names):]):
                 raise StatError(f'Line {line} of "{name}" has {len(row)} values, but there are {len(names)} column names.')
-    final = []
-    for i, x in enumerate(names):
-        x = " ".join(x.split()) or f"Column {i + 1}"
-        base, k = x, 2
-        while x in final:
-            x, k = f"{base} {k}", k + 1
-        if x != " ".join(names[i].split()) and header:
-            notes.append(f'Column {i + 1} was named "{x}" because its name was {"blank" if not names[i] else "repeated"}.')
-        final.append(x)
+    final, notes = _column_names(names, header)
     columns = []
     cells = [[None if i >= len(r) or r[i].strip() in missing else r[i] for r in rows] for i in range(len(final))]
     marks, mark_notes = _choose_marks(cells, delimiter, decimal_mark)

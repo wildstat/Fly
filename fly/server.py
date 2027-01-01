@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import numpy as np
 
-from . import __version__, file_search, language, llm_keys, stats
+from . import __version__, file_search, files, language, llm_keys, stats
 from . import formula as fx
 from . import values as v
 from .commands import COMMANDS, bind
@@ -118,6 +118,10 @@ class Session:
                 return {"script": self.workspace.script}
             case ["files"]:
                 return folder(query["folder"]) if "folder" in query else self.start_folder()
+            case ["sheets"]:
+                if "path" not in query:
+                    raise Problem(400, "Give the path of an Excel file.")
+                return dict(zip(("sheets", "first"), files.sheets(query["path"])))
             case ["places"]:
                 return places()
             case ["tables"]:
@@ -324,7 +328,7 @@ def folder(path):
         raise Problem(400, f'Can\'t look in "{path}".') from None
     folders, files = [], []
     for p in entries:
-        if p.name.startswith("."):
+        if p.name.startswith((".", "~$")):  # Excel makes a small ~$ file beside one that it has open
             continue
         try:
             if p.is_dir():

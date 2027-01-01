@@ -18,7 +18,7 @@ window (fly/gui)  other programs     terminal  batch  Python
                      commands (table.py, commands.py)
                                   |
      LLM (llm.py)  analyses (analysis.py)  reports (report.py)  graphs (graph.py, draw.py)
-     columns (column.py)  formulas (formula.py)  statistics (stats.py, distributions.py)  files (files.py)
+     columns (column.py)  formulas (formula.py)  statistics (stats.py, distributions.py)  files (files.py, excel.py)
 ```
 
 `Table` is the only thing that changes data, and it changes only through methods marked `@command`. The mark gives each
@@ -39,6 +39,7 @@ fails can always be taken back. Undo keeps 100 steps, or fewer if they need more
 | A formula is written plainly in the `rows` and `formula` settings and in `formula(...)`, and nowhere else | Conditions read naturally. In those places a plain name is always a column, and `$` marks a value from the script, so nothing depends on which names happen to exist |
 | Lists and maps in `{ }` | `[ ]` picks an item, and stays free for writing matrices |
 | One missing value for every type | R and Python each have several, which behave differently |
+| Fly reads Excel files itself, in `excel.py` | It needs only Python's own zip and XML readers, so there is nothing more to install. It can limit what a file unpacks to, refuse XML that could do harm, and say which cell a problem is in. The tests write files with openpyxl, to check it against another program |
 | Rows count from 1 | The first row in the window is row 1 |
 | Rows can be selected or excluded, and nothing else | JMP also has hidden and labelled rows. Two states cover most needs |
 
@@ -109,7 +110,7 @@ No test talks to a real LLM. The tests use a made-up provider, and stand-ins for
 - An analysis has one or two columns at a time, and logistic regression two groups. There are no tests of ranks, and no test of
   whether values are normal.
 - Everything is held in memory. A table of a million rows works; tens of millions may not.
-- Fly can't yet open Excel, JMP, SAS or SPSS files. Save them as `.csv` first.
+- Fly opens Excel files but can't save them. It can't yet open JMP, SAS or SPSS files. Save them as `.csv` first.
 - Dates have no time zone, and times are kept to the second.
 - The program has to be installed with Python. A Mac app that opens with a double click is still to be made.
 

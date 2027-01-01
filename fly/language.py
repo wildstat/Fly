@@ -559,16 +559,19 @@ def _builtin(group):
 
 
 @_builtin("Tables")
-def _open(run, path, name=None, header=True, missing=v.MISSING_WORDS, decimal_mark="auto"):
+def _open(run, path, name=None, header=True, missing=v.MISSING_WORDS, decimal_mark="auto", sheet=None, first_row="auto"):
     """Open a file as a table.
 
-    path: The file: .flytable, .csv, .tsv or .txt.
-    name: What to call the table. Left out, it is named after the file.
-    header: Whether the first line of a text file holds the column names.
-    missing: The words that stand for a missing value in a text file.
+    path: The file: .flytable, .xlsx, .xlsm, .csv, .tsv or .txt.
+    name: What to call the table. Left out, it is named after the file, and after the sheet if the file has several.
+    header: Whether the first row of the table holds the column names.
+    missing: The words that stand for a missing value in a text or Excel file.
     decimal_mark: How decimals are written in a text file: "." for 1.5, "," for 1,5, or "auto" to decide from the values.
+    sheet: The name of the sheet to open from an Excel file. Left out, it is the first one that is not hidden.
+    first_row: The row of the sheet, or line of the text file, where the table starts. Those above it are left out. With "auto", it is
+        the first one that is not empty, and titles above the column names of a sheet are left out too.
     """
-    settings = path, name, header, missing, decimal_mark
+    settings = path, name, header, missing, decimal_mark, sheet, first_row
     opened = run.workspace.add(_with_origin(open_file(*settings), _open_code(*settings)))
     run.workspace.last_opened = os.path.abspath(os.path.expanduser(path))
     if Path(run.workspace.last_opened).parent != SAMPLE:
@@ -576,16 +579,16 @@ def _open(run, path, name=None, header=True, missing=v.MISSING_WORDS, decimal_ma
     return opened
 
 
-def open_file(path, name=None, header=True, missing=v.MISSING_WORDS, decimal_mark="auto"):
+def open_file(path, name=None, header=True, missing=v.MISSING_WORDS, decimal_mark="auto", sheet=None, first_row="auto"):
     from . import files
-    return files.open_table(path, name, header, missing, decimal_mark)
+    return files.open_table(path, name, header, missing, decimal_mark, sheet, first_row)
 
 
-def _open_code(path, name, header, missing, decimal_mark="auto"):
+def _open_code(path, name, header, missing, decimal_mark="auto", sheet=None, first_row="auto"):
     from .commands import code
     extra = "".join(f", {k}: {code(x)}" for k, x, usual in
                     (("name", name, None), ("header", bool(header), True), ("missing", missing, v.MISSING_WORDS),
-                     ("decimal_mark", decimal_mark, "auto")) if x != usual)
+                     ("decimal_mark", decimal_mark, "auto"), ("sheet", sheet, None), ("first_row", first_row, "auto")) if x != usual)
     return f"open({code(str(path))}{extra})"
 
 
@@ -691,6 +694,16 @@ def _list_files(run, pattern):
     pattern: A file name in which * stands for anything, such as "data/*.csv".
     """
     return sorted(glob.glob(str(Path(_text(pattern, "list_files")).expanduser())))
+
+
+@_builtin("Files")
+def _list_sheets(run, path):
+    """The names of the sheets in an Excel file, as a list in the order that Excel shows them.
+
+    path: The file: .xlsx or .xlsm.
+    """
+    from . import files
+    return files.sheets(_text(path, "list_sheets"))[0]
 
 
 @_builtin("Files")

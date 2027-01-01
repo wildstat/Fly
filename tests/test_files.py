@@ -65,7 +65,7 @@ def test_header_and_missing_settings(tmp_path):
 
 
 @pytest.mark.parametrize("text, name, message", [
-    ("a,b\n1,2,3\n", "x.csv", "Line 2"), ("", "x.csv", "empty"), ("a", "x.xlsx", "Fly opens"), ("{}", "x.flytable", "damaged"),
+    ("a,b\n1,2,3\n", "x.csv", "Line 2"), ("", "x.csv", "empty"), ("a", "x.pdf", "Fly opens"), ("{}", "x.flytable", "damaged"),
     ('{"fly_table": 99}', "x.flytable", "newer version")])
 def test_bad_files_are_explained(tmp_path, text, name, message):
     with pytest.raises(StatError, match=message):
