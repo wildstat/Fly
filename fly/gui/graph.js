@@ -146,12 +146,19 @@ const room = () => {
   return { width: fit(box.width), height: fit(box.height) };
 };
 
+let drawing = null;   // the picture that was asked for last
+
 /* Ask Fly for the picture if anything about it has changed. Problems go in place of the graph, or to the caller. */
 async function updatePicture(strict = false) {
   const t = table(), g = graph(), settings = { ...given(g), ...room(), dark: darkMode.matches };
   const key = JSON.stringify([current, t.version, settings]);
   if (key === shownKey || !strict && key === wrongKey) return;
-  const turn = ++asked;
+  return drawing = drawPicture(++asked, t, g, settings, key, strict);
+}
+
+/* If another picture is asked for before this one is here, this one ends only when that one does, so that whoever waits for
+   it finds the graph on show. */
+async function drawPicture(turn, t, g, settings, key, strict) {
   if (!g.x.length && !g.y.length) {
     shown = null; shownKey = key;
     $("graph-picture").replaceChildren(h("p", { className: "start" }, "Press X or Y beside a column on the left to start a graph."));
@@ -163,14 +170,14 @@ async function updatePicture(strict = false) {
   try { made = await api(at(t, "draw_graph"), settings); }
   catch (e) {
     if (strict) throw e;
-    if (turn !== asked) return;
+    if (turn !== asked) return drawing.catch(() => {});   // whoever asked for that one hears of its problems
     shown = null; shownKey = ""; wrongKey = key;
     $("graph-picture").replaceChildren(h("p", { className: "start" }, e.message));
     $("graph-facts").replaceChildren(); $("graph-code").value = "";
     drawSettings(g);
     return;
   }
-  if (turn !== asked) return;
+  if (turn !== asked) return drawing.catch(() => {});   // whoever asked for that one hears of its problems
   shown = { ...made, of: t.variable }; shownKey = key; wrongKey = "";
   // a type of graph or stacking that no longer suits the columns has given way to one that does
   if (g.graph_type !== "auto" && made.graph_type !== g.graph_type) g.graph_type = "auto";
