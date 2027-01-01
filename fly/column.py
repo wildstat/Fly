@@ -27,6 +27,7 @@ class Column:
     description: str = ""
     decimals: int | None = None
     order: tuple | None = None
+    unclear: int = 0  # how many values the formula made missing because number could read them two ways
 
     def __post_init__(self):
         if not self.measure:

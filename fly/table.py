@@ -182,7 +182,11 @@ class Table:
             if not fx.ROW_LIST.fullmatch(rows):
                 if not word:
                     raise StatError("Say which rows, such as: age > 30")
-                return fx.matches(rows, self.column, n)
+                with fx.watch_unclear() as found:
+                    hit = fx.matches(rows, self.column, n)
+                if found.count:
+                    self.notes.append(found.note("In the condition for the rows, "))
+                return hit
             spans = [[int(x) for x in part.split("-")] for part in rows.split(",")]
         elif isinstance(rows, (int, float, np.integer)) and not isinstance(rows, bool) and rows == rows // 1:
             spans = [[int(rows)]]
@@ -298,13 +302,16 @@ class Table:
                 continue
             c = self.column(name)
             try:
-                result = fx.evaluate(c.formula, self.column, self.row_count)
+                with fx.watch_unclear() as found:
+                    result = fx.evaluate(c.formula, self.column, self.row_count)
             except StatError as e:
                 raise StatError(f'The formula for "{name}" doesn\'t work: {e}') from None
+            if found.count > c.unclear:  # said again only when there are more of them
+                self.notes.append(found.note(f'In the formula for "{name}", '))
             measure = c.measure
             if result.type != c.type:
                 measure = "nominal" if result.type == "text" else "continuous"
-            self._put(c.change(type=result.type, data=result.data.copy(), measure=measure,
+            self._put(c.change(type=result.type, data=result.data.copy(), measure=measure, unclear=found.count,
                                order=c.order if result.type == c.type else None,
                                decimals=c.decimals if result.type == "number" else None), changed=False)
             if changed is not None:
@@ -772,7 +779,7 @@ class Table:
         """
         c = self.column(column)
         fx.parse(formula)
-        self._put(c.change(formula=formula))
+        self._put(c.change(formula=formula, unclear=0))
 
     @command("Columns")
     def remove_formula(self, column):

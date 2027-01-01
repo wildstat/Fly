@@ -122,6 +122,9 @@ as text because of values such as `1,234`, press **number** under **Holds**, and
 write `prices.set_column("price", type: "number", decimal_mark: ",")`. Fly asks this even when values that are not numbers are
 to become missing.
 
+A formula can't ask, because it is worked out again whenever the data change. There, `number(price)` makes an unclear value
+missing and says so, and `number(price, ",")` names the decimal mark.
+
 These words stand for missing: an empty cell, `NA`, `N/A`, `NaN`, `NULL` and `.`. Use the `missing` setting of `open` if
 your data use others, or use one of these as a real value.
 

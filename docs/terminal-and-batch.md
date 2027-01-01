@@ -16,7 +16,8 @@ step that can't be read.
 
 ## Batch
 
-`fly run report.fly` runs a script and stops. Only `print` shows anything. Words after the script's name are in the list
+`fly run report.fly` runs a script and stops. Only `print` writes to the output. Notes about decisions you may want to check,
+such as a column kept as text, go to the error stream and don't change the exit status. Words after the script's name are in the list
 `arguments`, as text:
 
 ```fly

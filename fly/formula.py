@@ -11,6 +11,8 @@ formulas from other programs.
 
 import datetime as dt
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -337,6 +339,43 @@ def evaluate(source, column, n):
         if bad.any():
             out = Vec("number", np.where(bad, np.nan, out.data))
     return out
+
+
+class Unclear:
+    """The values that number could read two ways in one calculation, and so made missing."""
+
+    def __init__(self):
+        self.where, self.example = None, None
+
+    def add(self, where, example):
+        self.where = where if self.where is None else self.where | where
+        self.example = self.example or example
+
+    @property
+    def count(self):
+        return 0 if self.where is None else int(self.where.sum())
+
+    def note(self, place=""):
+        """What to tell the person. place says where it happened, such as 'In the formula for "x", '."""
+        found = v.readings(self.example)
+        one = self.count == 1
+        return (f"{place}{self.count:,} value{'' if one else 's'} could be read two ways, so number makes {'it' if one else 'them'} "
+                f'missing. For example, {self.example} could be {found["."]} or {found[","]}. Write number(x, ".") or number(x, ",") '
+                "to say which mark is the decimal mark.")
+
+
+_watching = ContextVar("watching", default=None)
+
+
+@contextmanager
+def watch_unclear():
+    """Collect the values that number can't settle in the calculations done inside the with statement."""
+    found = Unclear()
+    before = _watching.set(found)
+    try:
+        yield found
+    finally:
+        _watching.reset(before)
 
 
 def matches(source, column, n):
@@ -681,7 +720,30 @@ def _conversion(type):
     return run
 
 
-_function("number(x)", "Convert", "Read text as a number. Missing where it can't be read", 1)(_conversion("number"))
+@_function("number(x, mark)", "Convert", 'Read text as a number. The mark is "." or ",", whichever is the decimal mark in the text. '
+           "Without it, each value is read by itself. Missing where it can't be read, or could be read two ways, such as 1,234", 1, 2)
+def _number(n, x, mark=None):
+    if mark is not None and mark.const not in (".", ","):
+        raise StatError('The decimal mark in number must be "." or ",", such as number(x, ",").')
+    if x.type == "number":
+        return Vec("number", x.data)
+    out, unclear, example = v.empty("number", n), np.zeros(n, bool), None
+    for i, text in enumerate(x.data if x.type == "text" else ()):
+        if text is None:
+            continue
+        if mark is not None:
+            value = v.parse_number(text, mark.const)
+        else:
+            value, unclear[i] = v.number_alone(text)
+            if unclear[i]:
+                example = example or text.strip()
+        if value is not None:
+            out[i] = value
+    if example and _watching.get():
+        _watching.get().add(unclear, example)
+    return Vec("number", out)
+
+
 _function("text(x)", "Convert", "Write a value as text", 1)(_conversion("text"))
 _function("date(x)", "Convert", "Read text such as 2026-01-31 as a date", 1)(_conversion("date"))
 

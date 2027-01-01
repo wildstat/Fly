@@ -3,6 +3,19 @@
 What is new in each version, newest first. Each new version needs a section here. GitHub puts that section on the
 version's release page, as described in [How Fly is built](development.md#releasing-a-version).
 
+## 0.12.5
+
+**New in 0.12.5**
+
+- `number` reads decimal commas in formulas and scripts: `number("1,5")` is 1.5. To name the decimal mark, write
+  `number(price, ",")` or `number(price, ".")`.
+- `fly run` writes Fly's notes, such as that a column was kept as text, to the error stream. They used to be left out.
+
+**Changed since 0.12.4**
+
+- `number("1,234")` is now missing, with a message, because it could be 1234 or 1.234. It used to be 1234. Formulas and scripts
+  that rely on that need `number(price, ".")`.
+
 ## 0.12.4
 
 **New in 0.12.4**

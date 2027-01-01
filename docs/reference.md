@@ -844,7 +844,7 @@ Explain a command or function, or list them all.
 
 | Function | Result |
 | --- | --- |
-| `number(x)` | Read text as a number. Missing where it can't be read |
+| `number(x, mark)` | Read text as a number. The mark is "." or ",", whichever is the decimal mark in the text. Without it, each value is read by itself. Missing where it can't be read, or could be read two ways, such as 1,234 |
 | `text(x)` | Write a value as text |
 | `date(x)` | Read text such as 2026-01-31 as a date |
 

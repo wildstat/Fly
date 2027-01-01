@@ -49,6 +49,17 @@ def test_terminal_shows_notes_about_a_file(tmp_path):
     assert out.count('Note: "a" was read with a decimal comma') == 1
 
 
+def test_unclear_numbers_in_a_script_have_one_note_for_each_line(tmp_path):
+    script = tmp_path / "s.fly"
+    script.write_text('for x in {"1,234", "5,678", "1,5"}\nprint(number(x))\nend\nprint(number({"1,234", "2"}, ","))\n'
+                      't = table("t", {"c": {"1,234"}})\nt.add_column("n", formula: number(c))\n')
+    code, out, err = call("run", script)
+    assert code == 0 and out.split("\n")[:4] == ["missing", "missing", "1.5", "{1.234, 2}"] and "Note" not in out
+    assert err.count("Note: ") == 2 and err.startswith("Note: 1 value could be read two ways") and 'In the formula for "n"' in err
+    out = call("terminal", text='number("1,234")\nnumber("1,234")\n')[1]
+    assert out.count("Note: ") == 2
+
+
 def test_completions():
     i = Interpreter()
     i.run(f'p = open("{fly.sample().replace(chr(92), "/")}")')
