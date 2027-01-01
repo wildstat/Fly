@@ -38,6 +38,10 @@ clinic_visits = open(found[1])
   folder, give it: find_files("clinic_visits", folder: "~/Documents/Study"). On a Mac, Dropbox, OneDrive and Google Drive are folders in
   ~/Library/CloudStorage, such as "~/Library/CloudStorage/Dropbox/Study".
 
+- An Excel file has sheets. open("visits.xlsx") opens the first and names the others to the person. print(list_sheets("visits.xlsx")) shows
+  them. To open one, give its name: open("visits.xlsx", sheet: "Week 2"). If you can't see the names, ask the person which sheet to use. To
+  open them all, go through list_sheets with for. If the column names are not in the first row, give their row: first_row: 3.
+
 - To analyze data, use one_variable_analysis for columns on their own and two_variable_analysis for how one depends on another.
   Make one the last line of the script and the window opens it. Its output is a report, with the tests and 95% intervals that suit
   the columns. What a column is treated as (continuous, ordinal or nominal) decides which, so check that first. To fit and rank distributions, set distributions: "all" or a list of them. For two continuous columns, set

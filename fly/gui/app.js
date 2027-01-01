@@ -185,9 +185,9 @@ async function newTable() {
   $("grid").focus();
 }
 
-function open(path, decimal_mark = "auto") {
+function open(path, settings = {}) {
   return attempt(async () => {
-    const made = await api("open", { path, decimal_mark });
+    const made = await api("open", { path, ...settings });
     await refresh(); show(made.variable);
   });
 }
@@ -713,13 +713,34 @@ let savedIn;                 // the folder last saved in, where Save starts next
 const PANELS = {
   open() {
     const marks = { auto: "Decide from the file", ".": "Point: 1.5", ",": "Comma: 1,5" };
-    let mark = "auto", file = null;
-    const name = h("span", {}, "Open"), button = h("button", { type: "button", className: "main", disabled: true, onclick: () => open(file, mark) }, name);
+    const noSheets = "Choose an Excel file to see its sheets here.";
+    let mark = "auto", file = null, sheet = null;
+    const sheets = h("div", { role: "group", "aria-label": "Sheet" }, h("p", {}, noSheets));
+    const first = h("input", { type: "number", min: 1, "aria-label": "First row", placeholder: "auto" });
+    const go = () => {
+      if (first.validity.badInput) return say("The first row must be a whole number.");
+      return open(file, { decimal_mark: mark, ...(sheet !== null && { sheet }), ...(first.value && { first_row: +first.value }) });
+    };
+    const showSheets = async () => {
+      const wanted = file;
+      sheet = null;
+      if (!/\.xls[xm]$/i.test(wanted ?? "")) return sheets.replaceChildren(h("p", {}, wanted ? "This file has no sheets. Only Excel files do." : noSheets));
+      sheets.replaceChildren(h("p", {}, "Looking..."));
+      const found = await api("sheets?path=" + encodeURIComponent(wanted)).catch(e => e);
+      if (file !== wanted) return;   // another file was chosen in the meantime
+      if (found instanceof Error) return sheets.replaceChildren(h("p", {}, found.message));
+      if (found.sheets.length > 1) sheet = found.first;   // a script need not name the only sheet
+      sheets.replaceChildren(options(found.sheets, found.first, x => { if (found.sheets.length > 1) sheet = x; }));
+    };
+    const name = h("span", {}, "Open"), button = h("button", { type: "button", className: "main", disabled: true, onclick: go }, name);
     const folder = folderChooser(undefined, (chosen, called) => {
-      file = chosen; button.disabled = !file;
-      name.textContent = file ? `Open ${called}` : "Open";
-    }, file => open(file, mark));
+      button.disabled = !chosen;
+      name.textContent = chosen ? `Open ${called}` : "Open";
+      if (chosen !== file) { file = chosen; showSheets(); }
+    }, chosen => { file = chosen; go(); });
     return [h("div", { className: "files" }, h("h2", {}, "Open a file"), folder.parts,
+      h("h3", {}, "Sheet"), sheets,
+      h("h3", {}, "First row"), h("div", { className: "row" }, first, h("span", { style: "align-self:center" }, "The row with the column names. Empty: Fly finds it.")),
       h("h3", {}, "Decimal mark"), options(Object.keys(marks), mark, x => { mark = x; }, { label: x => marks[x] }),
       h("div", { className: "do" }, button, " ", h("button", { type: "button", onclick: () => { panel = "column"; draw(); } }, "Cancel")),
       h("h3", {}, "Sample data"), h("div", {}, h("button", { type: "button", onclick: openSample }, "penguins.csv (344 penguins)")))];

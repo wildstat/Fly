@@ -14,7 +14,7 @@ authors = [{ name = "Sam Gardner" }]
 dependencies = ["numpy>=1.26", "anthropic>=2.25,<3", "openai>=3.77,<4", "keyring>=25"]
 
 [project.optional-dependencies]
-test = ["pytest", "playwright", "ruff"]
+test = ["openpyxl", "pytest", "playwright", "ruff"]
 
 [project.scripts]
 fly = "fly.cli:main"

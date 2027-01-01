@@ -550,17 +550,19 @@ Show values on one line.
 
 ### open
 
-`open(path, name: missing, header: true, missing: {"", "NA", "N/A", "NaN", "nan", "NULL", "null", "."}, decimal_mark: "auto")`
+`open(path, name: missing, header: true, missing: {"", "NA", "N/A", "NaN", "nan", "NULL", "null", "."}, decimal_mark: "auto", sheet: missing, first_row: "auto")`
 
 Open a file as a table.
 
 | Setting | Meaning |
 | --- | --- |
-| `path` | The file: .flytable, .csv, .tsv or .txt. |
-| `name` (optional) | What to call the table. Left out, it is named after the file. |
-| `header` (optional) | Whether the first line of a text file holds the column names. |
-| `missing` (optional) | The words that stand for a missing value in a text file. |
+| `path` | The file: .flytable, .xlsx, .xlsm, .csv, .tsv or .txt. |
+| `name` (optional) | What to call the table. Left out, it is named after the file, and after the sheet if the file has several. |
+| `header` (optional) | Whether the first row of the table holds the column names. |
+| `missing` (optional) | The words that stand for a missing value in a text or Excel file. |
 | `decimal_mark` (optional) | How decimals are written in a text file: "." for 1.5, "," for 1,5, or "auto" to decide from the values. |
+| `sheet` (optional) | The name of the sheet to open from an Excel file. Left out, it is the first one that is not hidden. |
+| `first_row` (optional) | The row of the sheet, or line of the text file, where the table starts. Those above it are left out. With "auto", it is the first one that is not empty, and titles above the column names of a sheet are left out too. |
 
 ### table
 
@@ -643,6 +645,16 @@ The files that match a pattern, as a list in alphabetical order.
 | Setting | Meaning |
 | --- | --- |
 | `pattern` | A file name in which * stands for anything, such as "data/*.csv". |
+
+### list_sheets
+
+`list_sheets(path)`
+
+The names of the sheets in an Excel file, as a list in the order that Excel shows them.
+
+| Setting | Meaning |
+| --- | --- |
+| `path` | The file: .xlsx or .xlsm. |
 
 ### find_files
 

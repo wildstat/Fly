@@ -3,6 +3,17 @@
 What is new in each version, newest first. Each new version needs a section here. GitHub puts that section on the
 version's release page, as described in [How Fly is built](development.md#releasing-a-version).
 
+## 0.17.0
+
+**New in 0.17.0**
+
+- Fly opens Excel files (`.xlsx` and `.xlsm`). The Open panel shows the sheets of the file you choose, and you press the one you want.
+  In a script, `open` has a `sheet` setting, and `list_sheets` gives the names of a file's sheets.
+- Numbers, text and dates come as Excel holds them, and formulas give their last results. Fly says what it did with titles, merged
+  cells, errors, times and hidden rows. The rules are in [Data tables](data-tables.md#excel-files).
+- You can say which row a table starts in, with **First row** in the Open panel or the `first_row` setting of `open`. It works for text
+  files too.
+
 ## 0.13.0
 
 **New in 0.13.0**

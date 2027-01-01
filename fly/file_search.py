@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .errors import StatError
 
-ENDINGS = (".flytable", ".csv", ".tsv", ".txt")  # what open can read
+ENDINGS = (".flytable", ".xlsx", ".xlsm", ".csv", ".tsv", ".txt")  # what open can read
 SAMPLE = Path(__file__).parent / "sample"
 MOST_SECONDS = 20
 MOST_FILES = 100
@@ -88,7 +88,7 @@ def _files(place, seen):
         except OSError:  # it can't be looked in, or the person did not allow it
             continue
         for e in entries:
-            if e.name.startswith((".", "$")):
+            if e.name.startswith((".", "$", "~$")):  # Excel makes a small ~$ file beside one that it has open
                 continue
             try:
                 if e.is_dir(follow_symlinks=False):
