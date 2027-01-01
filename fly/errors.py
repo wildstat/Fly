@@ -7,6 +7,14 @@ class StatError(ValueError):
     """A request that cannot be carried out. The table is left unchanged."""
 
 
+class UnclearNumber(StatError):
+    """A number that could be read two ways. readings gives its value with each decimal mark."""
+
+    def __init__(self, text, readings):
+        super().__init__(f'"{text}" could be {readings["."]} or {readings[","]}. Choose a point or a comma as the decimal mark.')
+        self.unclear = {"text": text, "readings": readings}
+
+
 def suggest(word, choices):
     """Return ' Did you mean ...?' for the closest choice, or an empty string."""
     lowered = {str(c).lower(): str(c) for c in choices}

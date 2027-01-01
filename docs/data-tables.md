@@ -103,8 +103,19 @@ are filled in, and Fly asks before it replaces anything. The tree starts in the 
 been open, or else in the folder that a file was last opened from.
 
 To choose the decimal mark yourself, press **Point: 1.5** or **Comma: 1,5** in the Open panel before you press
-**Open**, or use the `decimal_mark` setting: `open("prices.csv", decimal_mark: ",")`. Fly itself always shows, reads and
-saves numbers with a decimal point, so write `1.5` when you type or paste into a table.
+**Open**, or use the `decimal_mark` setting: `open("prices.csv", decimal_mark: ",")`. Fly itself always shows and
+saves numbers with a decimal point.
+
+The same rules hold for what you type or paste into a table, or put there with `set_cells` or `fill_cells`. `1,5` is read as
+one and a half. For `1,234`, Fly looks at the other values you pasted. If they don't settle it, what happens depends on the
+column:
+
+- A column that already holds numbers can't keep it as text, so nothing is changed.
+- A column that is still empty keeps it as text.
+
+Either way Fly tells you, with a button for each way to read it, such as **Point: 1,234 is 1234** and
+**Comma: 1,234 is 1.234**. Press the one you mean. In a script, use the `decimal_mark` setting:
+`prices.set_cells(1, "price", "1,234", decimal_mark: ",")`.
 
 These words stand for missing: an empty cell, `NA`, `N/A`, `NaN`, `NULL` and `.`. Use the `missing` setting of `open` if
 your data use others, or use one of these as a real value.

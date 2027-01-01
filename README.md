@@ -18,7 +18,7 @@ Fly needs Python 3.10 or later; the first steps check for it. Installing needs t
 ### Mac
 
 1. Go to [Fly's latest release](https://github.com/wildstat/Fly/releases/latest). Under **Assets**, press **Source code
-   (zip)**. This saves `Fly-0.12.2.zip` in your Downloads folder. Leave it there, and don't unzip it.
+   (zip)**. This saves `Fly-0.12.3.zip` in your Downloads folder. Leave it there, and don't unzip it.
 2. Open Terminal: press Command+Space, type `Terminal` and press Return.
 3. Check that you have Python:
 
@@ -37,10 +37,10 @@ Fly needs Python 3.10 or later; the first steps check for it. Installing needs t
 5. Install Fly:
 
    ```
-   ~/fly-environment/bin/python -m pip install ~/Downloads/Fly-0.12.2.zip
+   ~/fly-environment/bin/python -m pip install ~/Downloads/Fly-0.12.3.zip
    ```
 
-   Safari may have unzipped the file for you. If your Downloads folder has a folder named `Fly-0.12.2` and no `.zip`, leave
+   Safari may have unzipped the file for you. If your Downloads folder has a folder named `Fly-0.12.3` and no `.zip`, leave
    `.zip` off the end of that line.
 
 6. Open Fly:
@@ -52,7 +52,7 @@ Fly needs Python 3.10 or later; the first steps check for it. Installing needs t
 ### Windows
 
 1. Go to [Fly's latest release](https://github.com/wildstat/Fly/releases/latest). Under **Assets**, press **Source code
-   (zip)**. This saves `Fly-0.12.2.zip` in your Downloads folder. Leave it there, and don't unzip it.
+   (zip)**. This saves `Fly-0.12.3.zip` in your Downloads folder. Leave it there, and don't unzip it.
 2. Open PowerShell: press the Windows key, type `PowerShell` and press Enter. It should start in your home folder, such
    as `C:\Users\YourName`. If it doesn't, type `cd ~` and press Enter.
 3. Check that you have Python:
@@ -72,7 +72,7 @@ Fly needs Python 3.10 or later; the first steps check for it. Installing needs t
 5. Install Fly:
 
    ```
-   fly-environment\Scripts\python -m pip install Downloads\Fly-0.12.2.zip
+   fly-environment\Scripts\python -m pip install Downloads\Fly-0.12.3.zip
    ```
 
 6. Open Fly:
@@ -84,7 +84,7 @@ Fly needs Python 3.10 or later; the first steps check for it. Installing needs t
 ### Linux
 
 1. Go to [Fly's latest release](https://github.com/wildstat/Fly/releases/latest). Under **Assets**, press **Source code
-   (zip)**. This saves `Fly-0.12.2.zip` in your Downloads folder. Leave it there, and don't unzip it.
+   (zip)**. This saves `Fly-0.12.3.zip` in your Downloads folder. Leave it there, and don't unzip it.
 2. Open a terminal and check that you have Python 3.10 or later:
 
    ```
@@ -106,7 +106,7 @@ Fly needs Python 3.10 or later; the first steps check for it. Installing needs t
 5. Install Fly:
 
    ```
-   ~/fly-environment/bin/python -m pip install ~/Downloads/Fly-0.12.2.zip
+   ~/fly-environment/bin/python -m pip install ~/Downloads/Fly-0.12.3.zip
    ```
 
 6. Open Fly:

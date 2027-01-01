@@ -85,6 +85,55 @@ def test_set_cells(people):
     assert people.column_values("Column 4") == [None] * 4 + [1, 2]
 
 
+@pytest.mark.parametrize("values, expected", [
+    ("1,5", [1.5]), (" -0,125 ", [-0.125]), ("1.234", [1.234]), ("1,234.5", [1234.5]), ("1.234,5", [1234.5]),
+    ("1,234,567", [1234567]), (["1,5", "NA", "1,234"], [1.5, None, 1.234]), (["1,234", "2.5", 7], [1234, 2.5, 7])])
+@pytest.mark.parametrize("before", [[9, 9, 9], [None, None, None]])
+def test_decimal_commas_in_cells(values, expected, before):
+    t = fly.table("t", {"a": before})
+    t.set_cells(1, "a", values)
+    if all(x is None or isinstance(x, str) for x in values) or before[0]:  # an empty column given text and numbers becomes text
+        assert t.column_values("a") == expected + before[len(expected):]
+    assert t.notes == (['"a" was read with a decimal comma, so 1,234 is 1.234.'] if 1.234 in expected and len(expected) > 1 else [])
+
+
+def test_cells_that_could_be_read_two_ways():
+    t = fly.table("t", {"a": [1, 2], "b": [None, None], "c": [None, None]})
+    with pytest.raises(StatError, match='"1,234" could be 1234 or 1.234. Choose a point or a comma') as e:
+        t.set_cells(1, "a", "1,234")
+    assert e.value.unclear == {"text": "1,234", "readings": {".": "1234", ",": "1.234"}}
+    assert t.column_values("a") == [1, 2] and t.notes == [] and not t.can_undo
+    t.set_cells(1, "b", ["1,234", "5"])
+    assert t.column_values("b") == ["1,234", "5"] and "could be 1234 or 1.234" in t.notes[0] and t.unclear["text"] == "1,234"
+    for mark, value in ((".", 1234), (",", 1.234)):
+        t.set_cells(1, "a", "1,234", decimal_mark=mark)
+        assert t.column_values("a") == [value, 2] and t.unclear is None
+        t.undo().undo().set_cells(1, "b", [["1,234", "x"]], decimal_mark=mark)
+        assert t.column_values("b") == [value, None] and t.column_values("c") == ["x", None]
+        t.undo().set_cells(1, "b", "1,234")
+    t.set_cells(1, "a", [["1,234", "y", "1,5"]])  # another column settles it
+    assert t.column_values("a") == [1.234, 2] and t.column_values("c") == [1.5, None]
+
+
+def test_cells_with_the_wrong_decimal_mark():
+    t = fly.table("t", {"a": [1, 2], "b": [None, None]})
+    for values, mark, message in ((["1,5", "2.5"], "auto", '"1,5" is not a number with "." as the decimal mark. "a" holds'),
+                                  (["1,5", "x"], "auto", '"x" is not a number. "a" holds'),
+                                  ("1.5", ",", '"1.5" is not a number with ","'), ("1", "comma", "not a valid decimal mark")):
+        with pytest.raises(StatError, match=message):
+            t.set_cells(1, "a", values, decimal_mark=mark)
+    t.set_cells(1, "b", "1.5", decimal_mark=",")
+    assert t.column_values("b") == ["1.5", None] and "not numbers with" in t.notes[0]
+
+
+def test_filling_with_a_decimal_comma(people):
+    assert people.fill_cells("age", "1,5", "1").column_values("age")[0] == 1.5
+    with pytest.raises(StatError, match="could be 1234 or 1.234"):
+        people.fill_cells("age", "1,234", "1")
+    assert people.fill_cells("age", "1,234", "1", decimal_mark=",").column_values("age")[0] == 1.234
+    assert people.fill_cells("name", "1,234", "1").column_values("name")[0] == "1,234"
+
+
 def test_empty_column_takes_the_type_of_what_is_pasted():
     t = fly.table("t", {"a": [], "b": [], "c": [], "z": []})
     t.set_cells(1, "a", [["1", "x", "2026-01-31", "NA"], ["", "7", "", ""]])

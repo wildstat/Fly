@@ -74,7 +74,7 @@ def table_info(t):
     s = t._state
     return {"name": t.name, "variable": t.variable, "rows": t.row_count, "selected": int(s.selected.sum()),
             "excluded": int(s.excluded.sum()), "can_undo": t.can_undo, "can_redo": t.can_redo, "version": t.version,
-            "unsaved": t.unsaved, "notes": t.notes, "columns": [plain(t.column_settings(c.name)) for c in s.columns]}
+            "unsaved": t.unsaved, "notes": t.notes, "unclear": t.unclear, "columns": [plain(t.column_settings(c.name)) for c in s.columns]}
 
 
 def catalogue():
@@ -397,7 +397,8 @@ class Handler(BaseHTTPRequestHandler):
         except Problem as e:
             self.reply(e.status, {"error": str(e)})
         except StatError as e:
-            self.reply(400, {"error": str(e)})
+            unclear = getattr(e, "unclear", None)
+            self.reply(400, {"error": str(e), **({"unclear": unclear} if unclear else {})})
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
         except Exception as e:

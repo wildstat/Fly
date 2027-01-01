@@ -346,6 +346,56 @@ def test_choosing_the_decimal_mark(page, server, tmp_path):
     logged(page, 'decimal_mark: ","')
 
 
+def test_typing_a_number_that_could_be_read_two_ways(page, api, server):
+    api("tables", {"name": "t", "columns": {"a": [1, 2], "b": [None, None]}})
+    t = server.session.workspace.tables[0]
+    cell(page, 1, 0).click()
+    page.keyboard.type("1,5")
+    page.keyboard.press("Enter")
+    expect(cell(page, 1, 0)).to_have_text("1.5")
+    page.keyboard.type("1,234")
+    page.keyboard.press("Enter")
+    expect(page.locator("#message")).to_contain_text("could be 1234 or 1.234")
+    assert t.column_values("a") == [1.5, 2]
+    press(page, "Comma: 1,234 is 1.234", "#message")
+    expect(cell(page, 2, 0)).to_have_text("1.234")
+    expect(page.locator("#message")).to_be_hidden()
+    expect(page.locator("input.edit")).to_have_count(0)
+    logged(page, 't.set_cells(2, column: "a", values: "1,234", decimal_mark: ",")')
+
+
+def test_pasting_numbers_that_could_be_read_two_ways(page, api, server):
+    api("tables", {"name": "t", "columns": {"a": [None, None]}})
+    t = server.session.workspace.tables[0]
+    cell(page, 1, 0).click()
+    page.evaluate("navigator.clipboard.writeText('1,234\\n5,678\\n')")
+    page.keyboard.press(f"{COMMAND}+v")
+    expect(page.locator("#message")).to_contain_text("kept as text, because 1,234 could be")
+    assert t.column_values("a") == ["1,234", "5,678"]
+    press(page, "Point: 1,234 is 1234", "#message")
+    expect(cell(page, 1, 0)).to_have_text("1234")
+    assert t.column_values("a") == [1234, 5678]
+    page.keyboard.press(f"{COMMAND}+v")  # the column now holds numbers, so nothing changes until a mark is chosen
+    expect(page.locator("#message")).to_contain_text("Choose a point or a comma")
+    api("tables/t/set_cells", {"row": 2, "column": "a", "values": 7})
+    expect(cell(page, 2, 0)).to_have_text("7")
+    press(page, "Comma: 1,234 is 1.234", "#message")
+    expect(page.locator("#message")).to_contain_text("The table has changed since")
+    assert t.column_values("a") == [1234, 7]
+
+
+def test_filling_with_a_number_that_could_be_read_two_ways(page, api, server):
+    api("tables", {"name": "t", "columns": {"a": [1, 2]}})
+    api("tables/t/select_rows", {"rows": "all"})
+    expect(page.locator("#counts")).to_contain_text("2 selected")
+    press(page, "Fill", "#toolbar")
+    page.locator("#panel").get_by_label("Value", exact=True).fill("1,234")
+    press(page, "Fill", "#panel")
+    press(page, "Point: 1,234 is 1234", "#message")
+    expect(cell(page, 2, 0)).to_have_text("1234")
+    assert server.session.workspace.tables[0].column_values("a") == [1234, 1234]
+
+
 def test_notes_are_shown_for_files_opened_elsewhere(page, api, tmp_path):
     (tmp_path / "prices.csv").write_text("price;n\n1,5;5\n")
     api("open", {"path": str(tmp_path / "prices.csv")})

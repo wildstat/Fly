@@ -16,7 +16,7 @@ import re
 
 import numpy as np
 
-from .errors import StatError
+from .errors import StatError, UnclearNumber
 
 TYPES = ("number", "text", "date")
 DECIMAL_MARKS = ("auto", ".", ",")
@@ -78,7 +78,7 @@ def parse_date(text, day_first=False):
         return None
 
 
-def to_stored(value, type):
+def to_stored(value, type, decimal_mark="."):
     """Convert one value given by the user to what a column of this type stores.
 
     Raises StatError if the value cannot be read as that type.
@@ -96,7 +96,7 @@ def to_stored(value, type):
     if type == "number":
         if isinstance(value, (bool, int, float)):
             return float(value)
-        result = parse_number(value) if isinstance(value, str) else None
+        result = parse_number(value, decimal_mark) if isinstance(value, str) else None
         if result is None:
             raise StatError(f'"{show(value)}" is not a number.')
         return result
@@ -178,6 +178,54 @@ def possible_marks(texts):
     if not any("," in t or "." in t for t in present):
         return ""
     return "".join(m for m in ".," if all(parse_number(t, m) is not None for t in present))
+
+
+def choose_marks(columns, semicolons=False):
+    """Decide the decimal mark of each column of texts that belong together, such as those of one file.
+
+    1,5 can only be a decimal comma and 1,234.5 can only be a decimal point, but 1,234 could be either. A column
+    that could be either follows the other columns. If they don't settle it, its mark is None.
+    semicolons says that semicolons divide the columns, as is usual where decimal commas are.
+    """
+    possible = [possible_marks(c) for c in columns]
+    settled = {p for p in possible if len(p) == 1}
+    marks = []
+    for cells, p in zip(columns, possible):
+        if len(p) < 2:
+            marks.append(p or ".")
+        elif len(settled) == 1:
+            marks.append(next(iter(settled)))
+        elif semicolons or any("," in c for c in cells if c):
+            marks.append(None)
+        else:
+            marks.append(".")  # 1.234 without semicolons is an ordinary decimal
+    return marks
+
+
+def readings(text):
+    """What a number is with each decimal mark, written out."""
+    return {m: show(parse_number(text, m)) for m in ".,"}
+
+
+def unclear(texts):
+    """The first of these texts that is one number with a decimal point and another with a decimal comma, or None."""
+    for t in texts:
+        if t is not None and ("," in t or "." in t) and len(possible_marks([t])) == 2:
+            return t.strip()
+    return None
+
+
+def check_numbers(texts, decimal_mark):
+    """Raise StatError, blaming the value at fault, unless every text is a number with this decimal mark."""
+    if decimal_mark is None:
+        text = unclear(texts)
+        raise UnclearNumber(text, readings(text))
+    bad = [t for t in texts if t is not None and parse_number(t, decimal_mark) is None]
+    for t in bad:
+        if all(parse_number(t, m) is None for m in ".,"):
+            raise StatError(f'"{t}" is not a number.')
+    if bad:
+        raise StatError(f'"{bad[0]}" is not a number with "{decimal_mark}" as the decimal mark.')
 
 
 def guess(texts, decimal_mark="."):

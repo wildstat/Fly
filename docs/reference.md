@@ -83,21 +83,24 @@ Put the rows in order. Missing values go last.
 
 ### set_cells
 
-`table.set_cells(row, column, values)`
+`table.set_cells(row, column, values, decimal_mark: "auto")`
 
 Type or paste values into cells.
 
 Pasting past the last row or column adds rows and columns. A column that is still empty takes the type of what is put in it.
+
+Text such as "1,5" is read as a number with a decimal comma. Text such as "1,234" could be 1234 or 1.234. If the other values don't settle it, it is refused in a column of numbers, and kept as text in an empty column.
 
 | Setting | Meaning |
 | --- | --- |
 | `row` | The row number of the first cell. |
 | `column` | The column of the first cell. |
 | `values` | One value, a list of values going down, or a list of rows. None is missing. |
+| `decimal_mark` (optional) | How decimals are written in text: "." for 1.5, "," for 1,5, or "auto" to decide from the values. |
 
 ### fill_cells
 
-`table.fill_cells(column, value, rows: "selected")`
+`table.fill_cells(column, value, rows: "selected", decimal_mark: "auto")`
 
 Put the same value in many rows of a column.
 
@@ -106,6 +109,7 @@ Put the same value in many rows of a column.
 | `column` | The column to fill. |
 | `value` | The value. None makes the cells missing. |
 | `rows` (optional) | Which rows, written as for select_rows. |
+| `decimal_mark` (optional) | How decimals are written in text: "." for 1.5, "," for 1,5, or "auto" to decide from the value. Text such as "1,234" could be either, so it is refused until you say. |
 
 ### replace_values
 

@@ -11,7 +11,7 @@ from . import stats
 from . import values as v
 from .column import MEASURES, Column
 from .commands import command, variable_name
-from .errors import StatError, choose, suggest
+from .errors import StatError, UnclearNumber, choose, suggest
 
 State = namedtuple("State", "name columns selected excluded")
 Step = namedtuple("Step", "state command code logged")
@@ -88,6 +88,7 @@ class Table:
         self.version = 0
         self._saved = None  # the state last saved or opened
         self.notes = list(notes)
+        self.unclear = None  # a number that set_cells last kept as text, because it could be read two ways
         names = [c.name for c in columns]
         for x in names:
             if names.count(x) > 1:
@@ -448,16 +449,21 @@ class Table:
     # ------------------------------------------------------------ cells
 
     @command("Cells")
-    def set_cells(self, row, column, values):
+    def set_cells(self, row, column, values, decimal_mark="auto"):
         """Type or paste values into cells.
 
         Pasting past the last row or column adds rows and columns. A column that is still empty takes the
         type of what is put in it.
 
+        Text such as "1,5" is read as a number with a decimal comma. Text such as "1,234" could be 1234 or 1.234. If the
+        other values don't settle it, it is refused in a column of numbers, and kept as text in an empty column.
+
         row: The row number of the first cell.
         column: The column of the first cell.
         values: One value, a list of values going down, or a list of rows. None is missing.
+        decimal_mark: How decimals are written in text: "." for 1.5, "," for 1,5, or "auto" to decide from the values.
         """
+        choose(decimal_mark, v.DECIMAL_MARKS, "decimal mark")
         n = self.row_count
         row = _whole(row, "The row", 1, n + 1)
         if isinstance(values, np.ndarray):
@@ -475,40 +481,66 @@ class Table:
             self.add_rows(row - 1 + len(values) - n)
         while len(self.column_names) < first + width:
             self.add_column(self._free_column_name())
-        changed = set()
-        for k, name in enumerate(self.column_names[first:first + width]):
+        blocks = [[r[k] if k < len(r) else None for r in values] for k in range(width)]
+        texts = [[x if isinstance(x, str) and x.strip() not in v.MISSING_WORDS else None for x in block] for block in blocks]
+        marks = v.choose_marks(texts) if decimal_mark == "auto" else [decimal_mark] * width
+        changed, notes, self.unclear = set(), [], None
+        for name, block, written, mark in zip(self.column_names[first:first + width], blocks, texts, marks):
             c = self._editable(name)
-            block = [r[k] if k < len(r) else None for r in values]
             if c.type == "number" and c.missing().all():
                 if all(x is None or isinstance(x, str) for x in block):
-                    type = v.guess([None if x is None or x.strip() in v.MISSING_WORDS else x for x in block])[0]
+                    type = v.guess(written, mark)[0]
+                    if type == "text" and mark is None:
+                        text = v.unclear(written)
+                        found = v.readings(text)
+                        self.unclear = self.unclear or {"text": text, "readings": found}
+                        notes.append(f'"{name}" was kept as text, because {text} could be {found["."]} or {found[","]}. To read it '
+                                     "as numbers, undo this and choose a point or a comma as the decimal mark.")
+                    elif type == "text" and decimal_mark != "auto" and v.possible_marks(written) == ("," if mark == "." else "."):
+                        notes.append(f'"{name}" was kept as text, because its values are not numbers with "{mark}" as the '
+                                     "decimal mark.")
                 else:
                     type = _guess_type(block)
                 if type != "number":
                     c = Column(name, type, v.empty(type, self.row_count), units=c.units, description=c.description)
             data = c.data.copy()
-            for i, x in enumerate(block):
-                try:
-                    data[row - 1 + i] = v.to_stored(x, c.type)
-                except StatError as e:
-                    raise StatError(f'{e} "{name}" holds {c.type} values.') from None
+            try:
+                if c.type == "number":
+                    v.check_numbers(written, mark)
+                for i, x in enumerate(block):
+                    data[row - 1 + i] = v.to_stored(x, c.type, mark)
+            except UnclearNumber:
+                raise
+            except StatError as e:
+                raise StatError(f'{e} "{name}" holds {c.type} values.') from None
+            either = v.unclear(written) if c.type == "number" and mark == "," and decimal_mark == "auto" else None
+            if either:
+                notes.append(f'"{name}" was read with a decimal comma, so {either} is {v.readings(either)[","]}.')
             self._put(c.change(data=data), changed=False)
             changed.add(name)
         self._recalculate(changed)
+        self.notes += notes
 
     @command("Cells")
-    def fill_cells(self, column, value, rows="selected"):
+    def fill_cells(self, column, value, rows="selected", decimal_mark="auto"):
         """Put the same value in many rows of a column.
 
         column: The column to fill.
         value: The value. None makes the cells missing.
         rows: Which rows, written as for select_rows.
+        decimal_mark: How decimals are written in text: "." for 1.5, "," for 1,5, or "auto" to decide from the value.
+            Text such as "1,234" could be either, so it is refused until you say.
         """
+        choose(decimal_mark, v.DECIMAL_MARKS, "decimal mark")
         c, hit = self._editable(column), self.find_rows(rows)
         if not hit.any():
             raise StatError("There are no rows to fill. Select some rows first.")
         data = c.data.copy()
-        data[hit] = v.to_stored(value, c.type)
+        mark = decimal_mark
+        if c.type == "number" and isinstance(value, str) and value.strip() not in v.MISSING_WORDS:
+            mark = v.choose_marks([[value]])[0] if decimal_mark == "auto" else decimal_mark
+            v.check_numbers([value], mark)
+        data[hit] = v.to_stored(value, c.type, mark)
         self._put(c.change(data=data))
 
     @command("Cells")
