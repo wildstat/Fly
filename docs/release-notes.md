@@ -3,6 +3,19 @@
 What is new in each version, newest first. Each new version needs a section here. GitHub puts that section on the
 version's release page, as described in [How Fly is built](development.md#releasing-a-version).
 
+## 0.12.4
+
+**New in 0.12.4**
+
+- Replacing values, adding a column and changing a text column to numbers now read decimal commas the way typing and pasting do.
+  If `1,234` could be 1234 or 1.234, nothing is changed until you choose, and the window shows a button for each.
+- `replace_values`, `add_column` and `set_column` have a `decimal_mark` setting.
+
+**Changed since 0.12.3**
+
+- A script in which one of these reads text such as `"1,234"` as a number, with nothing else to settle it, is now refused. Add
+  `decimal_mark: "."` to get 1234.
+
 ## 0.12.3
 
 **New in 0.12.3**

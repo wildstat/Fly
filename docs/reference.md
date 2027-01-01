@@ -113,21 +113,22 @@ Put the same value in many rows of a column.
 
 ### replace_values
 
-`table.replace_values(column, changes, into: missing)`
+`table.replace_values(column, changes, into: missing, decimal_mark: "auto")`
 
 Replace values throughout a column, for example to fix spellings or join groups.
 
 | Setting | Meaning |
 | --- | --- |
 | `column` | The column to change. |
-| `changes` | Old and new values, such as {"M": "male", "F": "female"}. None stands for missing. |
+| `changes` | Old and new values, such as {"M": "male", "F": "female"}. None stands for missing. Write old numbers the way Fly shows them, with a decimal point. |
 | `into` (optional) | Name of a new column for the result. Left out, the column itself is changed. |
+| `decimal_mark` (optional) | How decimals are written in new values that are text: "." for 1.5, "," for 1,5, or "auto" to decide from the new values. If they could be read two ways, such as "1,234", they are refused until you say. |
 
 ## Columns
 
 ### add_column
 
-`table.add_column(name, values: missing, formula: missing, type: missing, position: missing)`
+`table.add_column(name, values: missing, formula: missing, type: missing, position: missing, decimal_mark: "auto")`
 
 Add a column, either empty, with values, or worked out by a formula.
 
@@ -138,6 +139,7 @@ Add a column, either empty, with values, or worked out by a formula.
 | `formula` (optional) | How to work the column out, such as "weight / height ^ 2". It stays up to date. |
 | `type` (optional) | "number", "text" or "date". Left out, it is decided from the values. |
 | `position` (optional) | Where the column goes, counting from 1. Left out, it goes last. |
+| `decimal_mark` (optional) | How decimals are written when type is "number" and the values are text: "." for 1.5, "," for 1,5, or "auto" to decide from the values. If they could be read two ways, such as "1,234", they are refused until you say. |
 
 ### delete_columns
 
@@ -173,7 +175,7 @@ Move a column to another place in the table.
 
 ### set_column
 
-`table.set_column(column, type: missing, measure: missing, units: missing, description: missing, decimals: missing, order: missing, invalid: "refuse")`
+`table.set_column(column, type: missing, measure: missing, units: missing, description: missing, decimals: missing, order: missing, invalid: "refuse", decimal_mark: "auto")`
 
 Change what a column holds and how it is treated and shown. Settings left out stay as they are.
 
@@ -187,6 +189,7 @@ Change what a column holds and how it is treated and shown. Settings left out st
 | `decimals` (optional) | How many decimal places to show, 0 to 15, or "auto". The stored values don't change. |
 | `order` (optional) | The order of the groups, such as {"low", "medium", "high"}. Use {} for the usual order. |
 | `invalid` (optional) | What to do with values that don't fit a new type: "refuse" or "missing". |
+| `decimal_mark` (optional) | How decimals are written when text becomes numbers: "." for 1.5, "," for 1,5, or "auto" to decide from the values. If they could be read two ways, such as "1,234", they are refused until you say, whatever invalid is. |
 
 ### set_formula
 

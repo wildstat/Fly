@@ -117,7 +117,7 @@ def to_stored(value, type, decimal_mark="."):
     return result
 
 
-def to_array(values, type):
+def to_array(values, type, decimal_mark="."):
     """Convert a list of user values to a stored array."""
     if type == "number" and isinstance(values, np.ndarray) and values.dtype.kind in "fiub":
         out = values.astype(float)
@@ -127,7 +127,7 @@ def to_array(values, type):
     out = empty(type, len(values))
     for i, value in enumerate(values):
         try:
-            out[i] = to_stored(value, type)
+            out[i] = to_stored(value, type, decimal_mark)
         except StatError as e:
             raise StatError(f"Row {i + 1}: {e}") from None
     return out
@@ -215,17 +215,50 @@ def unclear(texts):
     return None
 
 
-def check_numbers(texts, decimal_mark):
-    """Raise StatError, blaming the value at fault, unless every text is a number with this decimal mark."""
+def number_texts(values):
+    """The values that are text to be read as numbers, with None for the others, such as missing ones."""
+    return [x if isinstance(x, str) and x.strip() not in MISSING_WORDS else None for x in values]
+
+
+def is_number(text):
+    """Is this text a number with either decimal mark?"""
+    return any(parse_number(text, m) is not None for m in ".,")
+
+
+def one_mark(texts, decimal_mark, rows=False):
+    """The decimal mark of texts that are all to be numbers. Raises StatError if they aren't, or it isn't clear."""
+    mark = choose_marks([texts])[0] if decimal_mark == "auto" else decimal_mark
+    check_numbers(texts, mark, rows)
+    return mark
+
+
+def mark_for_some(texts, decimal_mark):
+    """The decimal mark of texts that may not all be numbers. Raises UnclearNumber if a number could be read two ways."""
+    if decimal_mark != "auto":
+        return decimal_mark
+    numbers = [t if t is not None and is_number(t) else None for t in texts]
+    text, mark = unclear(numbers), choose_marks([numbers])[0]
+    if text and (mark is None or not possible_marks(numbers)):  # nothing settles it, or the others disagree
+        raise UnclearNumber(text, readings(text))
+    return mark
+
+
+def check_numbers(texts, decimal_mark, rows=False):
+    """Raise StatError, blaming the value at fault, unless every text is a number with this decimal mark.
+
+    rows says that the error should name the row too.
+    """
     if decimal_mark is None:
         text = unclear(texts)
         raise UnclearNumber(text, readings(text))
-    bad = [t for t in texts if t is not None and parse_number(t, decimal_mark) is None]
-    for t in bad:
-        if all(parse_number(t, m) is None for m in ".,"):
-            raise StatError(f'"{t}" is not a number.')
+    bad = [(f"Row {i + 1}: " if rows else "", t) for i, t in enumerate(texts)
+           if t is not None and parse_number(t, decimal_mark) is None]
+    for row, t in bad:
+        if not is_number(t):
+            raise StatError(f'{row}"{t}" is not a number.')
     if bad:
-        raise StatError(f'"{bad[0]}" is not a number with "{decimal_mark}" as the decimal mark.')
+        row, t = bad[0]
+        raise StatError(f'{row}"{t}" is not a number with "{decimal_mark}" as the decimal mark.')
 
 
 def guess(texts, decimal_mark="."):

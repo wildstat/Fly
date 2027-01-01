@@ -81,7 +81,7 @@ class Column:
             levels = [levels[i] for i in by]
         return levels, codes
 
-    def convert(self, type, invalid="refuse"):
+    def convert(self, type, invalid="refuse", decimal_mark="."):
         """The same column stored as another type."""
         if type == self.type:
             return self
@@ -92,7 +92,7 @@ class Column:
             if x is None:
                 continue
             try:
-                out[i] = v.to_stored(x if isinstance(x, str) else v.show(x), type)
+                out[i] = v.to_stored(x if isinstance(x, str) else v.show(x), type, decimal_mark)
             except StatError:
                 bad.append((i + 1, v.show(x)))
         if bad and invalid == "refuse":
