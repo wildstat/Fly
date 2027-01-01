@@ -117,6 +117,11 @@ Either way Fly tells you, with a button for each way to read it, such as **Point
 **Comma: 1,234 is 1.234**. Press the one you mean. In a script, use the `decimal_mark` setting:
 `prices.set_cells(1, "price", "1,234", decimal_mark: ",")`.
 
+`replace_values`, `add_column` and `set_column` follow these rules too, when they read text as numbers. So if Fly kept a column
+as text because of values such as `1,234`, press **number** under **Holds**, and Fly asks which way to read them. In a script,
+write `prices.set_column("price", type: "number", decimal_mark: ",")`. Fly asks this even when values that are not numbers are
+to become missing.
+
 These words stand for missing: an empty cell, `NA`, `N/A`, `NaN`, `NULL` and `.`. Use the `missing` setting of `open` if
 your data use others, or use one of these as a real value.
 

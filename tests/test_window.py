@@ -396,6 +396,30 @@ def test_filling_with_a_number_that_could_be_read_two_ways(page, api, server):
     assert server.session.workspace.tables[0].column_values("a") == [1234, 1234]
 
 
+def test_changing_unclear_text_to_numbers(page, api, server):
+    api("tables", {"name": "t", "columns": {"a": ["1,234", "x"]}})
+    t = server.session.workspace.tables[0]
+    cell(page, 1, 0).click()
+    press(page, "number", "#panel")
+    press(page, "Comma: 1,234 is 1.234", "#message")
+    expect(page.locator("#message")).to_contain_text("1 value in")
+    assert t.column_values("a") == ["1,234", "x"]
+    press(page, "Make those values missing", "#message")
+    expect(cell(page, 1, 0)).to_have_text("1.234")
+    assert t.column_values("a") == [1.234, None]
+
+
+def test_replacing_with_a_number_that_could_be_read_two_ways(page, api, server):
+    api("tables", {"name": "t", "columns": {"a": [1.5, 2]}})
+    api("tables/t/set_column", {"column": "a", "measure": "nominal"})
+    cell(page, 1, 0).click()
+    page.get_by_label("New value for 1.5", exact=True).fill("1,234")
+    press(page, "Replace values", "#panel")
+    press(page, "Point: 1,234 is 1234", "#message")
+    expect(cell(page, 1, 0)).to_have_text("1234")
+    assert server.session.workspace.tables[0].column_values("a") == [1234, 2]
+
+
 def test_notes_are_shown_for_files_opened_elsewhere(page, api, tmp_path):
     (tmp_path / "prices.csv").write_text("price;n\n1,5;5\n")
     api("open", {"path": str(tmp_path / "prices.csv")})

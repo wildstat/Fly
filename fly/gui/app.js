@@ -73,14 +73,21 @@ function command(name, settings = {}) {
   });
 }
 
-/* Put values that were typed or pasted in cells. If a number could be read two ways, offer both. Returns undefined if it
-   failed. after is called if one of the two is chosen and works. */
-function putCells(name, settings, after = () => {}) {
+/* Send a command that reads text as numbers. If a number could be read two ways, offer both, and if values don't suit a new
+   type, offer to make them missing. Returns undefined if it failed. after is called if an offer is taken and works. */
+function commandOrAsk(name, settings, after = () => {}) {
   const t = table();
   return attempt(async () => {
     let result;
     try { result = (await api(at(t, name), settings)).result; }
     catch (e) {
+      if (e.message.includes('invalid="missing"')) {
+        say(e.message.replace(/ Fix them first.*/, ""), false, h("button", { onclick: async () => {
+          const done = await commandOrAsk(name, { ...settings, invalid: "missing" }, after);
+          if (done !== undefined) after(done);
+        } }, "Make those values missing"));
+        return undefined;
+      }
       if (!e.unclear) throw e;
       say(e.message, false, ...readings(e.unclear, t.version));
       return undefined;
@@ -97,7 +104,7 @@ function putCells(name, settings, after = () => {}) {
         if (table()?.variable !== t.variable || table().version !== version) return say("The table has changed since. Type or paste the values again.");
         if (editor) stopEdit();
         if (keptAsText && await command("undo") === undefined) return;
-        const done = await putCells(name, { ...settings, decimal_mark: mark }, after);
+        const done = await commandOrAsk(name, { ...settings, decimal_mark: mark }, after);
         if (done !== undefined) after(done);
       } }, `${label}: ${text} is ${found[mark]}`));
   }
@@ -474,7 +481,7 @@ async function finishEdit() {
   if (!box || box.sending) return true;
   if (box.value === box.old || box.of !== current) { stopEdit(); return true; }
   box.sending = true;
-  const done = await putCells("set_cells", { row: box.row, column: box.column, values: box.value === "" ? null : box.value }, () => grid.focus());
+  const done = await commandOrAsk("set_cells", { row: box.row, column: box.column, values: box.value === "" ? null : box.value }, () => grid.focus());
   box.sending = false;
   if (done === undefined) { if (editor === box) box.focus(); return false; }
   if (editor === box) stopEdit();
@@ -517,7 +524,7 @@ function paste(text) {
   const { r1, c1 } = range(), c = table().columns[c1];
   if (!text) return;
   if (!c) return say("Add a column before pasting.");
-  return putCells("set_cells", { row: Math.min(v().row, v().row2, table().rows + 1) || r1, column: c.name, values: readTabbed(text) }, () => grid.focus());
+  return commandOrAsk("set_cells", { row: Math.min(v().row, v().row2, table().rows + 1) || r1, column: c.name, values: readTabbed(text) }, () => grid.focus());
 }
 
 async function pasteButton() {
@@ -765,7 +772,7 @@ const PANELS = {
     const value = text("", "Value");
     return [h("h2", {}, `Fill the ${table().selected.toLocaleString()} selected rows`), h("h3", {}, "Column"),
       options(table().columns.filter(c => !c.formula).map(c => c.name), into, x => { into = x; }), ...field("Value (leave empty for missing)", value),
-      act("Fill", async () => done(await putCells("fill_cells", { column: into, value: value.value === "" ? null : value.value }, done)))];
+      act("Fill", async () => done(await commandOrAsk("fill_cells", { column: into, value: value.value === "" ? null : value.value }, done)))];
   },
   add_column() {
     let kind = "number";
@@ -835,11 +842,7 @@ const PANELS = {
     const onEnter = (input, go) => { input.addEventListener("keydown", e => { if (e.key === "Enter") go(); }); return input; };
     const rename = async () => { const to = name.value.trim(); if (await command("rename_column", { column: c.name, name: to }) !== undefined) { v().columns = [to]; v().widths[to] = v().widths[c.name]; draw(); } };
     const retype = async kind => {
-      if (await set({ type: kind }) === undefined) {
-        const why = $("message").firstChild.textContent;
-        if (why.includes('invalid="missing"')) say(why.replace(/ Fix them first.*/, ""), false, h("button", { onclick: () => set({ type: kind, invalid: "missing" }) }, "Make those values missing"));
-        panelKey = ""; drawPanel();
-      }
+      if (await commandOrAsk("set_column", { column: c.name, type: kind }) === undefined) { panelKey = ""; drawPanel(); }
     };
     const facts = h("div", {}, "Working...");
     drawFacts(c, facts);
@@ -876,7 +879,7 @@ async function drawFacts(c, box) {
     const replaceAll = () => {
       const changes = Object.fromEntries([...inputs].filter(([, e]) => e.value !== "").map(([k, e]) => [k, e.value]));
       if (!Object.keys(changes).length) return say("Write a new value beside at least one of the values first.");
-      command("replace_values", { column: c.name, changes });
+      commandOrAsk("replace_values", { column: c.name, changes });
     };
     box.replaceChildren(h("h3", {}, `Values (${result.rows.length.toLocaleString()})`), h("p", {}, "Press a value to select its rows."),
       h("table", { className: "values" }, rows.map(([x, n], i) => {

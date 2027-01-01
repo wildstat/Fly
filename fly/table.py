@@ -66,6 +66,12 @@ def _one_or_list(names):
     return names[0] if len(names) == 1 else list(names) or None
 
 
+def _comma_note(name, texts, mark, decimal_mark):
+    """A note, in a list, if numbers that could be read two ways were read with a decimal comma."""
+    text = v.unclear(texts) if mark == "," and decimal_mark == "auto" else None
+    return [f'"{name}" was read with a decimal comma, so {text} is {v.readings(text)[","]}.'] if text else []
+
+
 class Table:
     """A data table. Make one with fly.open(path) or fly.table(name, columns)."""
 
@@ -482,7 +488,7 @@ class Table:
         while len(self.column_names) < first + width:
             self.add_column(self._free_column_name())
         blocks = [[r[k] if k < len(r) else None for r in values] for k in range(width)]
-        texts = [[x if isinstance(x, str) and x.strip() not in v.MISSING_WORDS else None for x in block] for block in blocks]
+        texts = [v.number_texts(block) for block in blocks]
         marks = v.choose_marks(texts) if decimal_mark == "auto" else [decimal_mark] * width
         changed, notes, self.unclear = set(), [], None
         for name, block, written, mark in zip(self.column_names[first:first + width], blocks, texts, marks):
@@ -513,9 +519,8 @@ class Table:
                 raise
             except StatError as e:
                 raise StatError(f'{e} "{name}" holds {c.type} values.') from None
-            either = v.unclear(written) if c.type == "number" and mark == "," and decimal_mark == "auto" else None
-            if either:
-                notes.append(f'"{name}" was read with a decimal comma, so {either} is {v.readings(either)[","]}.')
+            if c.type == "number":
+                notes += _comma_note(name, written, mark, decimal_mark)
             self._put(c.change(data=data), changed=False)
             changed.add(name)
         self._recalculate(changed)
@@ -536,21 +541,22 @@ class Table:
         if not hit.any():
             raise StatError("There are no rows to fill. Select some rows first.")
         data = c.data.copy()
-        mark = decimal_mark
-        if c.type == "number" and isinstance(value, str) and value.strip() not in v.MISSING_WORDS:
-            mark = v.choose_marks([[value]])[0] if decimal_mark == "auto" else decimal_mark
-            v.check_numbers([value], mark)
+        mark = v.one_mark(v.number_texts([value]), decimal_mark) if c.type == "number" else "."
         data[hit] = v.to_stored(value, c.type, mark)
         self._put(c.change(data=data))
 
     @command("Cells")
-    def replace_values(self, column, changes, into=None):
+    def replace_values(self, column, changes, into=None, decimal_mark="auto"):
         """Replace values throughout a column, for example to fix spellings or join groups.
 
         column: The column to change.
         changes: Old and new values, such as {"M": "male", "F": "female"}. None stands for missing.
+            Write old numbers the way Fly shows them, with a decimal point.
         into: Name of a new column for the result. Left out, the column itself is changed.
+        decimal_mark: How decimals are written in new values that are text: "." for 1.5, "," for 1,5, or "auto" to decide
+            from the new values. If they could be read two ways, such as "1,234", they are refused until you say.
         """
+        choose(decimal_mark, v.DECIMAL_MARKS, "decimal mark")
         c = self.column(column) if into is not None else self._editable(column)
         if not isinstance(changes, dict) or not changes:
             raise StatError('Give the old and new values, such as {"M": "male", "F": "female"}.')
@@ -562,12 +568,18 @@ class Table:
                 raise StatError(f'"{column}" has no value "{v.show(key) or "missing"}".'
                                 f'{suggest(v.show(key), [v.show(x) for x in present])}')
             plan[key] = new
-        type = c.type
+        type, mark, texts = c.type, ".", v.number_texts(plan.values())
+        if type == "number":
+            if all(t is None or v.is_number(t) for t in texts):
+                mark = v.one_mark(texts, decimal_mark)
+            else:
+                type = "text"
         try:
-            for new in plan.values():
-                v.to_stored(new, type)
+            read = {old: v.to_python(v.to_stored(new, type, mark)) for old, new in plan.items()}
         except StatError:
             type = "text"
+            read = {old: v.to_python(v.to_stored(new, type)) for old, new in plan.items()}
+        plan = read
         fresh = [plan.get(v.to_python(x), v.to_python(x)) for x in c.data]
         data = v.to_array(fresh, type)
         order = None
@@ -582,6 +594,8 @@ class Table:
             self._put(fresh)
         else:
             self._insert(fresh.change(name=self._free(into)), self.column_names.index(column) + 2)
+        if type == "number":
+            self.notes += _comma_note(into or column, texts, mark, decimal_mark)
 
     # ------------------------------------------------------------ columns
 
@@ -608,7 +622,7 @@ class Table:
         self._recalculate({column.name})
 
     @command("Columns")
-    def add_column(self, name, values=None, formula=None, type=None, position=None):
+    def add_column(self, name, values=None, formula=None, type=None, position=None, decimal_mark="auto"):
         """Add a column, either empty, with values, or worked out by a formula.
 
         name: The name of the new column.
@@ -616,8 +630,11 @@ class Table:
         formula: How to work the column out, such as "weight / height ^ 2". It stays up to date.
         type: "number", "text" or "date". Left out, it is decided from the values.
         position: Where the column goes, counting from 1. Left out, it goes last.
+        decimal_mark: How decimals are written when type is "number" and the values are text: "." for 1.5, "," for 1,5, or
+            "auto" to decide from the values. If they could be read two ways, such as "1,234", they are refused until you say.
         """
-        name = self._free(name)
+        choose(decimal_mark, v.DECIMAL_MARKS, "decimal mark")
+        name, notes = self._free(name), []
         if values is not None and formula is not None:
             raise StatError("Give values or a formula, not both.")
         if type is not None:
@@ -633,10 +650,16 @@ class Table:
             if len(values) != self.row_count and (self.column_names or self.row_count):
                 raise StatError(f'"{name}" has {len(values)} values, but the table has {self.row_count} rows.')
             type = type or _guess_type(values)
-            column = Column(name, type, v.to_array(values, type))
+            mark = "."
+            if type == "number" and not isinstance(values, np.ndarray):
+                texts = v.number_texts(values)
+                mark = v.one_mark(texts, decimal_mark, rows=True)
+                notes = _comma_note(name, texts, mark, decimal_mark)
+            column = Column(name, type, v.to_array(values, type, mark))
         else:
             column = Column(name, type or "number", v.empty(type or "number", self.row_count))
         self._insert(column, position)
+        self.notes += notes
 
     @command("Columns")
     def delete_columns(self, columns):
@@ -687,7 +710,7 @@ class Table:
 
     @command("Columns")
     def set_column(self, column, type=None, measure=None, units=None, description=None, decimals=None, order=None,
-                   invalid="refuse"):
+                   invalid="refuse", decimal_mark="auto"):
         """Change what a column holds and how it is treated and shown. Settings left out stay as they are.
 
         column: The column to change.
@@ -699,15 +722,24 @@ class Table:
         decimals: How many decimal places to show, 0 to 15, or "auto". The stored values don't change.
         order: The order of the groups, such as {"low", "medium", "high"}. Use {} for the usual order.
         invalid: What to do with values that don't fit a new type: "refuse" or "missing".
+        decimal_mark: How decimals are written when text becomes numbers: "." for 1.5, "," for 1,5, or "auto" to decide
+            from the values. If they could be read two ways, such as "1,234", they are refused until you say, whatever
+            invalid is.
         """
-        c = self.column(column)
+        choose(decimal_mark, v.DECIMAL_MARKS, "decimal mark")
+        c, notes = self.column(column), []
         choose(invalid, ("refuse", "missing"), "choice for invalid")
         if type is not None:
             choose(type, v.TYPES, "type")
             if type != c.type and c.formula:
                 raise StatError(f'"{column}" gets its type from its formula. '
                                 f"Use number(), text() or date() in the formula to change it.")
-            c = c.convert(type, invalid)
+            mark = "."
+            if type == "number" and c.type == "text":
+                texts = v.number_texts(c.data)
+                mark = v.mark_for_some(texts, decimal_mark)
+                notes = _comma_note(column, [t if t and v.is_number(t) else None for t in texts], mark, decimal_mark)
+            c = c.convert(type, invalid, mark)
         if measure is not None:
             choose(measure, MEASURES, "measure")
             if measure == "continuous" and c.type == "text":
@@ -729,6 +761,7 @@ class Table:
                     raise StatError(f'"{column}" has no value "{v.show(x)}".{suggest(v.show(x), map(v.show, levels))}')
             c = c.change(order=tuple(v.show(x) if isinstance(x, dt.datetime) else x for x in order) or None)
         self._put(c, changed=type is not None)
+        self.notes += notes
 
     @command("Columns")
     def set_formula(self, column, formula):

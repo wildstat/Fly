@@ -126,6 +126,54 @@ def test_cells_with_the_wrong_decimal_mark():
     assert t.column_values("b") == ["1.5", None] and "not numbers with" in t.notes[0]
 
 
+def read_by(how, values, **settings):
+    """What a command makes of these texts as numbers."""
+    t = fly.table("t", {"a": list(range(len(values)))})
+    if how == "replace_values":
+        t.replace_values("a", dict(enumerate(values)), **settings)
+    elif how == "add_column":
+        t.delete_columns("a").add_column("a", values, type="number", **settings)
+    else:
+        t.delete_columns("a").add_column("a", values).set_column("a", type="number", **settings)
+    return t
+
+
+@pytest.mark.parametrize("how", ["replace_values", "add_column", "set_column"])
+def test_other_commands_read_decimal_commas(how):
+    for values, expected in ((["1,5", "2"], [1.5, 2]), (["1.234", "NA"], [1.234, None]), (["1,234", "5.5"], [1234, 5.5])):
+        t = read_by(how, values)
+        assert t.column_values("a") == expected and t.notes == []
+    t = read_by(how, ["1,234", "2,5"])
+    assert t.column_values("a") == [1.234, 2.5] and t.notes == ['"a" was read with a decimal comma, so 1,234 is 1.234.']
+    with pytest.raises(StatError, match="1,234\" could be 1234 or 1.234") as e:
+        read_by(how, ["1,234", "5"])
+    assert e.value.unclear["text"] == "1,234"
+    for mark, value in ((".", 1234), (",", 1.234)):
+        t = read_by(how, ["1,234", "5"], decimal_mark=mark)
+        assert t.column_values("a") == [value, 5] and t.notes == []
+    with pytest.raises(StatError, match="1,5"):
+        read_by(how, ["1,5", "2.5"])
+    with pytest.raises(StatError, match="valid decimal mark"):
+        read_by(how, ["1"], decimal_mark="comma")
+
+
+def test_unclear_numbers_never_become_missing_or_guesses():
+    for values in (["1,234", "x"], ["1,234", "1,5", "2.5"]):  # nothing settles it, and the others disagree
+        t = fly.table("t", {"a": values})
+        with pytest.raises(StatError, match="could be 1234 or 1.234"):
+            t.set_column("a", type="number", invalid="missing")
+        assert t.column_values("a") == values
+    t.set_column("a", type="number", invalid="missing", decimal_mark=",")
+    assert t.column_values("a") == [1.234, 1.5, None]
+    t = fly.table("t", {"a": ["1,234", "1,5", "x"]}).set_column("a", type="number", invalid="missing")
+    assert t.column_values("a") == [1.234, 1.5, None] and len(t.notes) == 1
+
+
+def test_replacing_a_number_with_text_still_makes_text():
+    t = fly.table("t", {"a": [1.5, 2, 3]}).replace_values("a", {"1.5": "1,234", 2: "high"})
+    assert t.column_values("a") == ["1,234", "high", "3"]
+
+
 def test_filling_with_a_decimal_comma(people):
     assert people.fill_cells("age", "1,5", "1").column_values("age")[0] == 1.5
     with pytest.raises(StatError, match="could be 1234 or 1.234"):
