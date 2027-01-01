@@ -41,7 +41,8 @@ into ordinary values. Renaming a column updates the formulas that use it, and Fl
 There are no menus. Each view shows all of its own controls, and none of another view's.
 
 - **Top line:** the buttons that every view has, the open tables, and how many rows the table has. **Data table**, **GraphIt**,
-  **One variable**, **Two variables** and **Linear model** choose the view: the table, [graphs](graphs.md) or [analyses](analysis.md).
+  **One variable**, **Two variables**, **Linear model**, **Design experiment** and **Evaluate design** choose the view: the table,
+  [graphs](graphs.md), [analyses](analysis.md) or [experimental designs](experimental-designs.md).
   **LLM** shows [the LLM](llm.md) beside any of them.
 - **Second line:** what can be done to the cells, rows and columns of the table, and ways to make a new one. Only **Data table** has
   it. Buttons that need settings open them in the panel on the right.

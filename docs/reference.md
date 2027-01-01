@@ -354,6 +354,23 @@ The effect of each x is worked out with the others held still. The result is a r
 | `compare_groups_with` (optional) | What the estimates of groups are compared with: "mean", the mean of all the groups, or "first", the first group. The fit, the tests of the terms and the predictions are the same. |
 | `predict` (optional) | Values of x to predict y for, such as {"dose": {10, 20}, "sex": "female"}. With several values, every combination is predicted. A continuous x without a value is put at about its mean, and groups without one are all predicted. |
 
+### evaluate_design
+
+`table.evaluate_design(factors: missing, interactions: missing, squares: missing, block: missing, response: missing, high_correlation: 0.5)`
+
+Show which effects an experimental design can tell apart, and how precisely it estimates them.
+
+It uses only the settings of the factors, so it works before there are results, and for any table. The result is a report, with the effects that are completely mixed up (aliased), a graph and a list of the correlations between effects, how precise each estimate is, and how effects outside the model would bias it.
+
+| Setting | Meaning |
+| --- | --- |
+| `factors` (optional) | The columns that are factors: one, a list, or a map that also gives the low and high of continuous ones, such as {"Temperature": {150, 200}}. Left out, a design made in Fly uses its own factors, blocks and model. |
+| `interactions` (optional) | The pairs of factors whose interaction is in the model, such as {{"A", "B"}, {"A", "C"}}, or "all". The other pairs are looked at as effects outside the model. |
+| `squares` (optional) | The continuous factors whose square is in the model: one, a list, or "all". A square needs three different settings or more. |
+| `block` (optional) | A column that says which block each run is in. |
+| `response` (optional) | A column of results. Only the runs that have one are used, to see what can still be estimated without the others. |
+| `high_correlation` (optional) | From which size a correlation is listed as high, above 0 and up to 1. |
+
 ## New tables
 
 ### subset
@@ -606,6 +623,81 @@ Make a new table.
 | --- | --- |
 | `name` | What to call the table. |
 | `columns` (optional) | The columns, such as {"age": {34, 51}, "sex": {"F", "M"}}. Left out, the table is empty. |
+
+### full_factorial_design
+
+`full_factorial_design(factors, responses: "Response", replicates: 1, center_points: 0, blocks: 1, units: missing, random_order: true, seed: missing, name: "Full factorial")`
+
+Make a full factorial design: a table with every combination of the settings of the factors.
+
+The table has a row for each run, in the order to do them, and an empty column for each response. It remembers the design, so evaluate_design can show what it can tell apart.
+
+| Setting | Meaning |
+| --- | --- |
+| `factors` | The factors and their settings, such as {"Temperature": {150, 175, 200}, "Catalyst": {"A", "B"}}. Numbers make a continuous factor, and text makes groups. |
+| `responses` (optional) | The name of the column for the results, or a list of names. |
+| `replicates` (optional) | How many times every combination is run. |
+| `center_points` (optional) | How many runs to add, in each block, with every continuous factor halfway between its lowest and highest setting. If there are groups, each combination of them gets this many. |
+| `blocks` (optional) | How many blocks to divide the runs into. A block holds runs done under the same conditions. |
+| `units` (optional) | The units of the factors, such as {"Temperature": "°C"}. |
+| `random_order` (optional) | Whether the order of the runs is random, within each block. |
+| `seed` (optional) | A whole number that settles the random order. The same number gives the same order. Left out, one is chosen and written in the script. |
+| `name` (optional) | What to call the table. |
+
+### fractional_factorial_design
+
+`fractional_factorial_design(factors, runs, responses: "Response", replicates: 1, center_points: 0, blocks: 1, units: missing, random_order: true, seed: missing, name: "Fractional factorial")`
+
+Make a two-level fractional factorial design: a part of the full factorial, chosen to lose as little as possible.
+
+Some effects can't be told apart in a fraction. fractional_factorial_sizes lists the choices, and evaluate_design shows which effects are mixed up. The standard fraction for the size is used, which has minimum aberration.
+
+| Setting | Meaning |
+| --- | --- |
+| `factors` | The 3 to 15 factors, each with two settings, such as {"Temperature": {150, 200}, "Catalyst": {"A", "B"}}. Numbers make a continuous factor, and text makes groups. |
+| `runs` | The number of runs before replicates and center points: 4, 8, 16, 32, 64 or 128. |
+| `responses` (optional) | The name of the column for the results, or a list of names. |
+| `replicates` (optional) | How many times the fraction is run. |
+| `center_points` (optional) | How many runs to add, in each block, with every continuous factor halfway between its low and high. If there are groups, each combination of them gets this many. |
+| `blocks` (optional) | How many blocks to divide the runs into. A block holds runs done under the same conditions. |
+| `units` (optional) | The units of the factors, such as {"Temperature": "°C"}. |
+| `random_order` (optional) | Whether the order of the runs is random, within each block. |
+| `seed` (optional) | A whole number that settles the random order. The same number gives the same order. Left out, one is chosen and written in the script. |
+| `name` (optional) | What to call the table. |
+
+### response_surface_design
+
+`response_surface_design(factors, design: "central_composite", axial: "rotatable", responses: "Response", replicates: 1, center_points: 4, blocks: 1, units: missing, random_order: true, seed: missing, name: "Response surface")`
+
+Make a response surface design, to find how a response bends as continuous factors change, and where it is best.
+
+The design can estimate all main effects, interactions of two factors and squares.
+
+| Setting | Meaning |
+| --- | --- |
+| `factors` | The low and high setting of each factor, such as {"Temperature": {150, 200}, "Time": {10, 30}}. A central composite design can have 2 to 8 factors, and a Box-Behnken design 3 to 7. |
+| `design` (optional) | "central_composite" is a two-level factorial, or a fraction of it for 5 factors or more, with two axial points for each factor. "box_behnken" has each factor at its low, middle and high, and never has all of them at an extreme together. |
+| `axial` (optional) | Where the axial points of a central composite design are. "rotatable" puts them outside the low and high, so that predictions are equally precise in every direction. "face" puts them at the low and high, so that no setting goes further. "orthogonal_blocks" puts them where the blocks don't affect the estimates. A number is their distance from the center, where the low and high are at 1. |
+| `responses` (optional) | The name of the column for the results, or a list of names. |
+| `replicates` (optional) | How many times every run except the center points is done. |
+| `center_points` (optional) | How many runs, in each block, have every factor halfway between its low and high. |
+| `blocks` (optional) | How many blocks to divide the runs into. A block holds runs done under the same conditions. |
+| `units` (optional) | The units of the factors, such as {"Temperature": "°C"}. |
+| `random_order` (optional) | Whether the order of the runs is random, within each block. |
+| `seed` (optional) | A whole number that settles the random order. The same number gives the same order. Left out, one is chosen and written in the script. |
+| `name` (optional) | What to call the table. |
+
+### fractional_factorial_sizes
+
+`fractional_factorial_sizes(factors)`
+
+List the numbers of runs that a two-level fractional factorial design can have, with the resolution of each.
+
+Resolution III: main effects are mixed up with interactions of two factors. IV: main effects are clear of them, but these interactions are mixed up with each other. V or more: main effects and these interactions are all clear of each other.
+
+| Setting | Meaning |
+| --- | --- |
+| `factors` | How many factors, a list of their names, or the factors with their settings. |
 
 ### list_tables
 

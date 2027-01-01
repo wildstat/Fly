@@ -211,3 +211,20 @@ def test_analyses(api, tmp_path):
     assert api("run", {"script": 't.one_variable_analysis("x")'})["analysis"] == {
         "table": "t", "analysis": "one_variable_analysis", "settings": {"columns": ["x"], "overlay": None, "test_mean": None, "distributions": None}}
     assert {c["name"] for c in api("commands")["report_commands"]} >= {"add", "save"}
+
+
+def test_designs(api):
+    factors = {"T": [150, 200], "P": [1, 3], "C": ["a", "b"]}
+    drawn = api("draw_design", {"design": "fractional_factorial_design", "settings": {"factors": factors, "runs": 4, "seed": 2}})
+    assert "Resolution III" in drawn["html"] and drawn["runs"] == 4 and api("state")["tables"] == []
+    made = api("designs/fractional_factorial_design", {"factors": factors, "runs": 4, "seed": 2, "name": "D"})
+    assert made["rows"] == 4 and made["design"]["generators"] == [["C", ["T", "P"]]] and made["design"]["factors"]["T"] == {"low": 150, "high": 200}
+    assert api("state")["script"] == "d = " + drawn["code"].replace("seed: 2", 'seed: 2, name: "D"') + "\n"
+    parts = api("tables/d/evaluate_design", {})["result"]["parts"]
+    assert next(p for p in parts if p.get("title") == "Runs")["rows"] == [[4, 4, 4, 4, 0, 0]]
+    sizes = api("designs/fractional_factorial_sizes", {"factors": 5})
+    assert [r[:3] for r in sizes["rows"]] == [[8, "1/4", "III"], [16, "1/2", "V"]]
+    assert "no design called" in api("designs/open", {"path": "x"}, expect=404)["error"]
+    assert "no design called" in api("draw_design", {"design": "open", "settings": {}}, expect=404)["error"]
+    assert "has no setting called" in api("draw_design", {"design": "full_factorial_design", "settings": {"level": 2}}, expect=400)["error"]
+    assert "Give the factors" in api("designs/full_factorial_design", {"factors": {}}, expect=400)["error"]

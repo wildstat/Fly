@@ -204,6 +204,7 @@ print(round(tests.column_values("f"), 2))
   columns of each pair, one after the other. Pressing a pair again takes it off.
 - **All** (`"all"`) squares every continuous X, or takes every pair.
 - A square or an interaction always keeps the columns that it is made from.
+- If the table was made as an [experimental design](experimental-designs.md), **Use its model** chooses the terms it was made for.
 - In squares and interactions, a continuous column is measured from about its mean, and the report shows the number, as in
   `(dose - 20)²`. So the estimate of a column by itself is its effect near the mean of the others, and the terms overlap less.
 

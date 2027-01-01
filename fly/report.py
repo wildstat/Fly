@@ -126,15 +126,18 @@ class Words:
 
 @dataclass(frozen=True)
 class Picture:
-    """A graph. in_window says that GraphIt can open it, because it shows a table that is open."""
+    """A graph. in_window says that GraphIt can open it, because it shows a table that is open.
+
+    A graph that GraphIt can't make is an object with svg(dark) and origin, which is None.
+    """
 
     graph: object
     title: str
     in_window: bool = True
 
     def svg(self, dark=False):
-        from .graph import Drawing
-        return Drawing(self.graph, dark=dark).picture()
+        from .graph import Drawing, Graph
+        return Drawing(self.graph, dark=dark).picture() if isinstance(self.graph, Graph) else self.graph.svg(dark)
 
 
 def output_table_of(table):

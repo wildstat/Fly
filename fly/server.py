@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 import numpy as np
 
-from . import __version__, file_search, language, llm_keys, stats
+from . import __version__, designs, file_search, language, llm_keys, stats
 from . import formula as fx
 from . import values as v
 from .commands import COMMANDS, bind
@@ -31,6 +31,7 @@ GUI = Path(__file__).parent / "gui"
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/graph.js": ("graph.js", "text/javascript"),
           "/analysis.js": ("analysis.js", "text/javascript"), "/model.js": ("model.js", "text/javascript"),
+          "/design.js": ("design.js", "text/javascript"),
           "/llm.js": ("llm.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
 SAMPLE = str(file_search.SAMPLE)
@@ -74,7 +75,8 @@ def table_info(t):
     s = t._state
     return {"name": t.name, "variable": t.variable, "rows": t.row_count, "selected": int(s.selected.sum()),
             "excluded": int(s.excluded.sum()), "can_undo": t.can_undo, "can_redo": t.can_redo, "version": t.version,
-            "unsaved": t.unsaved, "notes": t.notes, "unclear": t.unclear, "columns": [plain(t.column_settings(c.name)) for c in s.columns]}
+            "unsaved": t.unsaved, "design": plain(t.design),
+            "notes": t.notes, "unclear": t.unclear, "columns": [plain(t.column_settings(c.name)) for c in s.columns]}
 
 
 def catalogue():
@@ -199,6 +201,10 @@ class Session:
                 return plain(self.built_in("open", body))
             case ["tables"]:
                 return plain(self.built_in("table", body))
+            case ["designs", name]:
+                return plain(self.built_in(self.design_function(name, more=("fractional_factorial_sizes",)), body))
+            case ["draw_design"]:
+                return self.draw_design(body)
             case ["save_script"]:
                 return plain(self.built_in("save_script", body)) or {}
             case ["run"]:
@@ -240,6 +246,25 @@ class Session:
         if body.get("analysis") not in analyses or not isinstance(body.get("settings"), dict):
             raise Problem(400, f"Send the analysis, which is {' or '.join(analyses)}, and its settings.")
         return getattr(self.find(name), body["analysis"])(**body["settings"])
+
+    @staticmethod
+    def design_function(name, more=()):
+        names = [*(f.__name__ for f in designs.DESIGN_FUNCTIONS), *more]
+        if name not in names:
+            raise Problem(404, f'There is no design called "{name}".{suggest(str(name), names)} There are: {", ".join(names)}.')
+        return name
+
+    def draw_design(self, body):
+        """The report of a design that is not made yet: {"design": "full_factorial_design", "settings": {...}}."""
+        for k in body:
+            if k not in ("design", "settings", "dark"):
+                raise Problem(400, f'There is no setting called "{k}" here.{suggest(k, ("design", "settings", "dark"))}')
+        if not isinstance(body.get("settings"), dict):
+            raise Problem(400, "Send the design and its settings.")
+        name = self.design_function(body.get("design"))
+        bound = bind(getattr(designs, name), name, (), body["settings"], skip_self=False)
+        table = getattr(designs, name)(*bound.args, **bound.kwargs)
+        return {"html": table.evaluate_design().html(bool(body.get("dark"))), "code": table.origin, "runs": table.row_count}
 
     @staticmethod
     def draw_graph(table, body):
