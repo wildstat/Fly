@@ -209,8 +209,8 @@ class Session:
                 return self.draw_graph(self.find(name), body)
             case ["tables", name, "save_graph"]:
                 body = dict(body)
-                path, replace = body.pop("path", None), body.pop("replace", True)
-                return save_unless_there(self.find(name).graph(**body), path, replace)
+                path, replace, dots = body.pop("path", None), body.pop("replace", True), body.pop("dots_per_inch", None)
+                return save_unless_there(self.find(name).graph(**body), path, replace, dots_per_inch=dots)
             case ["tables", name, "draw_report"]:
                 report = self.analysis(name, body, "dark")
                 return plain({"html": report.html(bool(body.get("dark"))), "code": report.code,
@@ -300,11 +300,11 @@ class Session:
                 **({"analysis": self.shown_analysis} if self.shown_analysis else {})}
 
 
-def save_unless_there(item, path, replace):
+def save_unless_there(item, path, replace, **settings):
     """Save a graph or report, but leave a file that is already there alone unless it may be replaced."""
     if not replace and isinstance(path, str) and os.path.exists(os.path.expanduser(path)):
         return {"saved": False}
-    item.save(path)
+    item.save(path, **settings)
     return {"saved": True}
 
 

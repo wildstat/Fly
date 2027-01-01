@@ -261,11 +261,11 @@ The distinct values in a column, with how often each appears. Excluded rows are 
 
 ### graph
 
-`table.graph(x: missing, y: missing, overlay: missing, color: missing, panels_across: missing, panels_down: missing, separate: false, graph_type: "auto", statistic: "mean", stacked: false, bin_width: "auto", title: missing, x_title: missing, y_title: missing, width: 800, height: 500)`
+`table.graph(x: missing, y: missing, overlay: missing, color: missing, panels_across: missing, panels_down: missing, separate: false, graph_type: "auto", statistic: "mean", stacked: false, bin_width: "auto", title: missing, x_title: missing, y_title: missing, x_min: missing, x_max: missing, y_min: missing, y_max: missing, x_scale: "linear", y_scale: "linear", width: 800, height: 500)`
 
 Draw a graph. In the window, this is GraphIt.
 
-Give the graph a name to use it, such as g = t.graph("height"). Then g.save("height.svg") saves it as a picture, and g.show() shows it in your web browser. Excluded rows, and rows with a missing value for x, y or the panels, are left out.
+Give the graph a name to use it, such as g = t.graph("height"). Then g.save("height.png") saves it as a picture, and g.show() shows it in your web browser. Excluded rows, and rows with a missing value for x, y or the panels, are left out.
 
 | Setting | Meaning |
 | --- | --- |
@@ -279,10 +279,16 @@ Give the graph a name to use it, such as g = t.graph("height"). Then g.save("hei
 | `graph_type` (optional) | "points", "line_of_fit", "smooth_curve", "line", "bars", "histogram", "box_plot", "heatmap", or "auto" for the one that suits the columns. |
 | `statistic` (optional) | What a line or bars show of a continuous column: "mean", "median", "sum", "min" or "max". |
 | `stacked` (optional) | Whether the bars of different groups stand on top of each other. Only for counts and sums. |
-| `bin_width` (optional) | How wide the ranges of a histogram are, in days for a date, or "auto". |
+| `bin_width` (optional) | How wide the ranges of a histogram are, in days for a date, or "auto". On a log scale it is in powers of ten, so 0.1 makes ten bars from 1 to 10. |
 | `title` (optional) | The title. Left out, it names the columns. Use "" for none. |
 | `x_title` (optional) | The title of the x axis. Left out, it names the column. Use "" for none. |
 | `y_title` (optional) | The title of the y axis. Left out, it names the column. Use "" for none. |
+| `x_min` (optional) | The smallest value that the x axis shows, as a number, or a date such as "2026-01-31". Left out, it suits the data. Limits change only what is shown: lines, boxes and statistics still use every row. |
+| `x_max` (optional) | The largest value that the x axis shows. |
+| `y_min` (optional) | The smallest value that the y axis shows. Bars start at 0, so theirs can't be above 0. |
+| `y_max` (optional) | The largest value that the y axis shows. |
+| `x_scale` (optional) | "linear", or "log" for a continuous column of numbers. A log scale can't show zero and negative values, so their rows are left out, and the graph says how many. Lines of fit and smooth curves are fitted to the logarithms. |
+| `y_scale` (optional) | "linear" or "log", as for x. Bars start at 0, so the axis that gives their length can't have a log scale. |
 | `width` (optional) | The width of the picture, from 200 to 4000. |
 | `height` (optional) | The height of the picture, from 200 to 4000. |
 
@@ -455,13 +461,14 @@ A graph is what `table.graph(...)` gives.
 
 ### save
 
-`graph.save(path)`
+`graph.save(path, dots_per_inch: missing)`
 
 Save the graph as a picture, replacing any file already there.
 
 | Setting | Meaning |
 | --- | --- |
-| `path` | Where to save. The name must end in .svg, a format that stays sharp at any size and that web browsers and most word processors can show. |
+| `path` | Where to save. The name must end in .png, which nearly every program can show, or in .svg, which stays sharp at any size and which web browsers and most word processors can show. |
+| `dots_per_inch` (optional) | How finely a .png picture is drawn, from 50 to 1200. Left out, it is 300, which suits print. An inch is 96 of the graph's width, so a graph 800 wide then has 2,500 dots across. A .svg picture has no dots. |
 
 ### show
 

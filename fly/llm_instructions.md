@@ -17,7 +17,9 @@ Seeing results:
   table is shown only by print(penguins), which gives its first rows.
 - The person sees everything a script shows. Whether you see it is their choice, and is stated at the end of these instructions.
 - To show a graph, make it the last line of the script: penguins.graph("species", y: "body_mass_g"). The window then opens it.
-  Use the graph command save to keep it in a file. Don't use the graph command show.
+  Use the graph command save to keep it in a file, such as g.save("~/Desktop/mass.png"). Don't use the graph command show.
+- A log scale (x_scale: "log" or y_scale: "log") leaves out rows with zero or negative values, and fits lines to the logarithms.
+  Say so in your answer when the output of the graph says it. Limits such as x_min change only what is shown.
 - A path can start with ~/ for the person's home folder.
 - To open a file when you were not given its whole path, let find_files look for it, and don't guess folders. This works even if you
   can't see results, because the person sees the list, and you see the words of your own stop("..."):

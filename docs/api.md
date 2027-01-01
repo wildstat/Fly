@@ -23,7 +23,7 @@ variable.
 | `POST /api/tables` | Make a table: `{"name": "t", "columns": {"x": [1, 2]}}` |
 | `POST /api/tables/NAME/COMMAND` | Run a command. The answer is in `result` |
 | `POST /api/tables/NAME/graph` | Make a graph. `result` has the picture as `svg`, the `code` that makes it, and `details` such as the line of fit |
-| `POST /api/tables/NAME/save_graph` | Save a graph: its settings, and the `path`. With `"replace": false`, a file already there is kept and `saved` is false |
+| `POST /api/tables/NAME/save_graph` | Save a graph: its settings, and the `path`, which ends in `.png` or `.svg`. `dots_per_inch` is for a `.png`. With `"replace": false`, a file already there is kept and `saved` is false |
 | `POST /api/tables/NAME/one_variable_analysis` | Analyze columns. So does `two_variable_analysis`. `result` has the report as `markdown`, and as `parts`: each has a `kind` ("heading", "text", "table" or "graph"), and a table has its `title`, `columns` and exact `rows` |
 | `POST /api/tables/NAME/save_report` | Save an analysis: `{"analysis": "one_variable_analysis", "settings": {"columns": "sex"}, "path": "sex.md"}`. `replace` works as for `save_graph` |
 | `GET /api/tables` | Every open table and its columns |
@@ -80,7 +80,7 @@ summary = penguins.summarize("body_mass_g", by="species")
 print(summary.column_values("body_mass_g_mean"))   # a list, with None for missing
 print(summary.array("body_mass_g_mean"))           # a NumPy array
 
-picture = penguins.graph("species", y="body_mass_g").svg()   # .save("mass.svg") writes it to a file
+picture = penguins.graph("species", y="body_mass_g").svg()   # .png() gives a PNG, and .save("mass.png") writes a file
 
 report = fly.report("Penguins")
 analysis = penguins.two_variable_analysis("body_mass_g", x="species")
